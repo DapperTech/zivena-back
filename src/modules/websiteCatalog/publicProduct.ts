@@ -1,5 +1,6 @@
 import { publicVariantId } from "../products/publicIdentity";
 import { publicProductText } from "../products/publicProductText";
+import { personalizationTechniques } from "../products/personalizationTechniques";
 import { ProductEntity, ProductImage } from "../products/product.types";
 
 type WebsiteFields = Pick<ProductEntity, "name" | "sku" | "publicSku" | "publicName" | "publicSlug" |
@@ -59,6 +60,7 @@ export function publicDetail(product: Omit<ProductEntity, "databaseId"> & { _id?
   return {
     ...summary,
     description: text(product.description ?? ""),
+    personalizationTechniques: personalizationTechniques(product),
     images: (product.images ?? []).flatMap((image, index) => imageFor(image, String(index))),
     variants: (product.variants ?? []).map((variant, index) => ({
       id: publicVariantId(product._id, variant.magentoProductId),
