@@ -20,10 +20,14 @@ export const env = {
     process.env.ALLOWED_ORIGINS?.split(",")
       .map((origin) => origin.trim())
       .filter(Boolean) ?? [],
-  authBypass: parseBoolean(process.env.AUTH_BYPASS, process.env.NODE_ENV !== "production"),
+  authBypass: parseBoolean(process.env.AUTH_BYPASS, false),
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID,
   firebaseClientEmail: process.env.FIREBASE_CLIENT_EMAIL,
   firebasePrivateKey: process.env.FIREBASE_PRIVATE_KEY,
+  brevoApiKey: process.env.BREVO_API_KEY?.trim(),
+  brevoSenderEmail: process.env.BREVO_SENDER_EMAIL?.trim() || "ventas@zivena.mx",
+  brevoSenderName: process.env.BREVO_SENDER_NAME?.trim() || "Zivena",
+  commercialAlertsEmail: process.env.COMMERCIAL_ALERTS_EMAIL?.trim() || "ventas@zivena.mx",
   firebaseCheckRevoked: parseBoolean(
     process.env.FIREBASE_CHECK_REVOKED,
     process.env.NODE_ENV === "production"

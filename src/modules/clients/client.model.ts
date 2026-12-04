@@ -23,6 +23,7 @@ const clientSchema = new Schema(
       trim: true,
       index: true
     },
+    company: { type: String, default: null, trim: true },
     email: {
       type: String,
       default: null,

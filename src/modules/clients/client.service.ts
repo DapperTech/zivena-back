@@ -1,13 +1,13 @@
-﻿import { NotFoundAppError } from "../../shared/errors/AppError";
+﻿import { ConflictAppError, NotFoundAppError } from "../../shared/errors/AppError";
 import { CreateClientDto, UpdateClientDto } from "./client.dto";
 import { ClientRepository } from "./client.repository";
-import { ClientEntity } from "./client.types";
+import { ClientEntity, ClientSummary } from "./client.types";
 
 export class ClientService {
   constructor(private readonly clientRepository: ClientRepository) {}
 
-  async listClients(): Promise<ClientEntity[]> {
-    return this.clientRepository.findAll();
+  async listClients(): Promise<ClientSummary[]> {
+    return this.clientRepository.findSummaries();
   }
 
   async getClientById(id: string): Promise<ClientEntity> {
@@ -25,10 +25,14 @@ export class ClientService {
 
   async updateClient(id: string, payload: UpdateClientDto): Promise<ClientEntity> {
     const client = await this.clientRepository.updateById(id, payload);
-    if (!client) {
-      throw new NotFoundAppError("Client not found");
+    if (client) return client;
+    if (payload.expectedUpdatedAt && await this.clientRepository.findById(id)) {
+      throw new ConflictAppError("Client was updated by someone else");
     }
+    throw new NotFoundAppError("Client not found");
+  }
 
-    return client;
+  archiveClient(id: string): Promise<ClientEntity> {
+    return this.updateClient(id, { isActive: false });
   }
 }

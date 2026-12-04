@@ -6,8 +6,10 @@ export class CategoryController extends BaseController {
     super();
   }
 
-  list = this.execute(async (_req, res) => {
-    const categories = await this.categoryService.listCategories();
+  list = this.execute(async (req, res) => {
+    const categories = req.query.view === "options"
+      ? await this.categoryService.listOptions()
+      : await this.categoryService.listCategories();
     this.ok(res, categories);
   });
 

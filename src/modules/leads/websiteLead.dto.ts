@@ -2,6 +2,12 @@ import { z } from "zod";
 import { emptyBodySchema, emptyQuerySchema } from "../../shared/validation/commonSchemas";
 
 const contactFields = {
+  requestId: z.string().regex(/^[A-Za-z0-9._:-]{1,120}$/).optional(),
+  consent: z.strictObject({
+    accepted: z.literal(true),
+    acceptedAt: z.iso.datetime({ offset: true }),
+    version: z.string().trim().min(1).max(40)
+  }).optional(),
   name: z.string().trim().min(2).max(140),
   company: z.string().trim().max(180).optional(),
   email: z.string().trim().toLowerCase().email().optional(),
@@ -15,6 +21,8 @@ const productSchema = z.strictObject({
   name: z.string().trim().min(2).max(240),
   quantity: z.number().int().min(1).max(10_000_000),
   technique: z.string().trim().max(140).optional(),
+  variantId: z.string().trim().min(1).max(120).optional(),
+  variant: z.string().trim().min(1).max(120).optional(),
   imageUrl: z.string().trim().url().refine((value) => /^https?:\/\//i.test(value), "Use an HTTP(S) image URL").optional()
 });
 

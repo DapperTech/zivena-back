@@ -24,6 +24,7 @@ const productPayloadSchema = z.object({
   id: z.string().min(2).max(120),
   sku: z.string().min(1).max(120),
   name: z.string().min(2).max(240),
+  publicName: z.string().trim().min(2).max(240).optional(),
   url: z.string().url(),
   magentoProductId: z.string().min(1),
   productType: z.string().min(1),

@@ -19,6 +19,7 @@ Usa `type: "contact"`. Se exige `name` y **al menos uno** entre `email` y `phone
 ```json
 {
   "type": "contact",
+  "requestId": "40ab86d3-2d35-4387-811d-9417e2219bc4",
   "name": "Ana Ruiz",
   "email": "ana@ejemplo.com",
   "phone": "9981234567",
@@ -36,6 +37,8 @@ Usa `type: "quotation"`. Se exigen `name`, `email`, `phone` y al menos un produc
 ```json
 {
   "type": "quotation",
+  "requestId": "95f82ce4-49ff-491b-8052-d00c51f6aa83",
+  "consent": { "accepted": true, "acceptedAt": "2026-11-24T15:20:00-05:00", "version": "zivena-privacidad-v1" },
   "name": "Jorge Salazar",
   "email": "jorge@ejemplo.com",
   "phone": "9981234567",
@@ -49,13 +52,15 @@ Usa `type: "quotation"`. Se exigen `name`, `email`, `phone` y al menos un produc
       "quantity": 100,
       "productId": "opcional-id-del-catalogo",
       "technique": "Serigrafía",
+      "variantId": "taza-azul",
+      "variant": "Azul",
       "imageUrl": "https://ejemplo.com/taza.jpg"
     }
   ]
 }
 ```
 
-Por producto, `sku`, `name` y `quantity` son obligatorios. `quantity` debe ser entero positivo. `productId`, `technique` e `imageUrl` son opcionales. No envíes precios: se agregan en el panel. El arreglo acepta de 1 a 100 productos. `deadline`, si se incluye, debe ser una fecha ISO 8601 con zona horaria. Para solicitudes sin producto, usa el tipo `contact`.
+Por producto, `sku`, `name` y `quantity` son obligatorios. `quantity` debe ser entero positivo. `productId`, `technique`, `variantId`, `variant` e `imageUrl` son opcionales. Los precios se agregan en el panel. El arreglo acepta de 1 a 100 productos. `deadline`, si se incluye, debe ser una fecha ISO 8601 con zona horaria. Para solicitudes sin producto, usa el tipo `contact`.
 
 ## Respuesta
 
@@ -67,12 +72,13 @@ HTTP `201 Created` para ambos casos. La respuesta **no** devuelve los datos pers
   "data": {
     "id": "id-de-la-oportunidad",
     "type": "contact",
-    "status": "received"
+    "status": "received",
+    "reference": "SOL-E2219BC4AB"
   }
 }
 ```
 
-Para `quotation`, `type` vale `"quotation"` y `data.quotationId` contiene el ID del borrador vinculado.
+Para `quotation`, `reference` contiene el folio ZIV y `quotationId` el ID del borrador vinculado. Usar `reference` como comprobante visible para el cliente.
 
 Errores siguen `{ "success": false, "error": { "code": "...", "message": "...", "details": ... } }`:
 
@@ -80,10 +86,13 @@ Errores siguen `{ "success": false, "error": { "code": "...", "message": "...", 
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Faltan campos, tipo/fecha/correo inválidos, campos no reconocidos o `products` incorrecto. |
 | 400 | `INVALID_JSON` | JSON mal formado. |
+| 409 | `CONFLICT` | La clave ya se usó para otra solicitud. |
 | 429 | `RATE_LIMITED` | Más de 10 solicitudes por IP en 15 minutos. Respeta `Retry-After`/`RateLimit` cuando estén presentes. |
 | 500 | `INTERNAL_ERROR` | Fallo temporal del servidor o base de datos. |
 
-El límite del cuerpo JSON es 1 MB. El frontend debe deshabilitar el botón mientras espera respuesta para evitar dobles envíos; **no** debe reintentar automáticamente un `500` o una conexión perdida, porque el lead pudo haberse guardado. Si el usuario reintenta manualmente, puede crearse una segunda tarjeta. El limitador es por instancia de Cloud Run, no una cuota global.
+El límite del cuerpo JSON es 1 MB. Deshabilitar el botón mientras espera respuesta. Generar un UUID para `requestId` y reutilizarlo si se reintenta la misma solicitud tras un fallo o respuesta perdida. El backend devuelve el mismo comprobante y completa el borrador pendiente cuando procede. El formato sin `requestId` se conserva para integraciones anteriores y carece de esta garantía. El límite de solicitudes se aplica por instancia de Cloud Run.
+
+Enviar `consent` cuando el cliente acepte el aviso de privacidad. Las solicitudes nuevas con `requestId` generan aviso comercial. Si incluyen consentimiento y correo, también generan acuse al cliente. [Operación de Brevo](commercial-release.md)
 
 ## Ejemplo en el frontend
 
@@ -96,19 +105,19 @@ async function enviarLead(payload: Record<string, unknown>) {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message ?? 'No se pudo enviar la solicitud');
-  return result.data; // { id, type, status, quotationId? }
+  return result.data; // { id, type, status, reference, quotationId? }
 }
 ```
 
 ## Prueba manual
 
 ```bash
-curl -i -X POST 'https://zivena-ap.web.app/api/v2/leads' \
+curl -i -X POST 'http://127.0.0.1:4007/api/v2/leads' \
   -H 'Content-Type: application/json' \
-  -d '{"type":"contact","name":"Prueba de integración","email":"prueba@example.com","message":"Verificar recepción"}'
+  -d '{"type":"contact","requestId":"40ab86d3-2d35-4387-811d-9417e2219bc4","name":"Prueba de integración","email":"prueba@example.test","message":"Verificar recepción"}'
 ```
 
-Esta prueba **crea un lead real** en el CRM: úsala solo cuando se vaya a verificar y elimínalo después desde el panel. Para revisar CORS desde el navegador, prueba el formulario publicado en `https://www.zivena.mx`; `curl` no aplica restricciones CORS.
+Usar una instancia explícitamente conectada a Mongo de QA. Verificar CORS enviando el formulario desde el origen del sitio de prueba en un navegador.
 
 ## Notas para el mapeo
 

@@ -62,6 +62,9 @@ export type ProductEntity = {
   databaseId: string;
   id: string;
   slug?: string;
+  publicName?: string;
+  publicSku?: string;
+  publicSlug?: string;
   sku: string;
   name: string;
   url: string;
@@ -127,6 +130,8 @@ export type CatalogPage = {
 export type AdminCatalogProduct = CatalogProduct & {
   subcategoryIds: string[];
   isVisible: boolean;
+  publicName?: string;
+  publicSku?: string;
 };
 
 export type AdminCatalogPage = Omit<CatalogPage, "items"> & {

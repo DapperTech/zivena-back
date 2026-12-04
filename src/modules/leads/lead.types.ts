@@ -6,10 +6,15 @@ export type LeadPriority = "low" | "medium" | "high";
 
 export type LeadProductItem = {
   productId?: string;
+  publicName?: string;
+  publicSku?: string;
   sku: string;
   name: string;
+  variantLabel?: string;
   quantity: number;
   technique?: string;
+  variantId?: string;
+  variant?: string;
   imageUrl?: string;
 };
 
@@ -29,6 +34,8 @@ export type LeadEntity = {
   phone?: string;
   source: LeadSource;
   stage: LeadStage;
+  boardPosition: string;
+  boardSummary?: true;
   priority: LeadPriority;
   estimatedValue: number;
   currency: string;
@@ -37,6 +44,7 @@ export type LeadEntity = {
   notes?: string;
   products: LeadProductItem[];
   assignedTo?: LeadAssignee;
+  archivedAt?: Date;
   metadata: Metadata;
   lastActivityAt: Date;
   createdAt: Date;

@@ -2,9 +2,11 @@
 import { connectDatabase } from "../config/database";
 import { env } from "../config/env";
 import { disconnect } from "mongoose";
+import { startLeadNoticeWorker } from "../modules/leads/commercial-notifications";
 
 const bootstrap = async () => {
   await connectDatabase();
+  const stopLeadNoticeWorker = startLeadNoticeWorker();
 
   const app = createApp();
   const server = app.listen(env.port, () => {
@@ -12,6 +14,7 @@ const bootstrap = async () => {
   });
 
   const shutdown = (signal: string): void => {
+    stopLeadNoticeWorker();
     console.info(`[server] ${signal} received, shutting down`);
     server.close(() => {
       void disconnect().finally(() => process.exit(0));

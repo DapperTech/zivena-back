@@ -18,3 +18,5 @@ export type CategoryEntity = {
 export type CatalogCategory = Pick<CategoryEntity, "id" | "name" | "slug" | "url" | "image"> & {
   productCount: number;
 };
+
+export type CategoryOption = Pick<CategoryEntity, "id" | "name">;

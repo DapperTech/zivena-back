@@ -56,7 +56,28 @@ export type QuotationEntity = {
   terms?: string;
   assignedTo?: QuotationAssignee;
   generatedAt?: Date;
+  version: number;
+  revision: number;
+  revisions: QuotationRevision[];
+  events: QuotationEvent[];
   metadata: Metadata;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type QuotationRevision = {
+  number: number;
+  generatedAt: Date;
+  generatedBy?: string;
+  document: Pick<QuotationEntity,
+    "folio" | "clientId" | "contact" | "products" | "address" | "subtotal" |
+    "taxRate" | "tax" | "total" | "currency" | "expiresAt" | "notes" | "terms">;
+};
+
+export type QuotationEvent = {
+  revision: number;
+  status: QuotationStatus;
+  at: Date;
+  by?: string;
+  estimatedAt?: true;
 };

@@ -151,6 +151,10 @@ const quotationSchema = new Schema(
       type: Date,
       default: null
     },
+    version: { type: Number, default: 0 },
+    revision: { type: Number, default: 1 },
+    revisions: { type: [Schema.Types.Mixed], default: [], select: false },
+    events: { type: [Schema.Types.Mixed], default: [], select: false },
     metadata: {
       type: Schema.Types.Mixed,
       default: {}

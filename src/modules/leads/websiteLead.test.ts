@@ -32,6 +32,8 @@ const lead = {
   email: "ana@example.com",
   phone: "9981234567"
 } as LeadEntity;
+const supplierProduct = { productId: "prod_123", sku: "SUP-123", name: "Nombre del proveedor", quantity: 100 };
+const resolveProducts = async () => [supplierProduct];
 
 test("validates and normalizes public website submissions", () => {
   const parsed = websiteLeadPayloadSchema.parse(contact);
@@ -54,29 +56,31 @@ test("contact creates only a CRM opportunity; quotation links a draft", async ()
       calls.push(`contact:${payload.name}`);
       return lead;
     },
-    createWebsite: async () => {
+    createWebsite: async (payload: { products: unknown[] }) => {
+      assert.deepEqual(payload.products, [supplierProduct]);
       calls.push("quotation-lead");
-      return lead;
+      return { ...lead, products: [supplierProduct] };
     },
-    updateById: async (_id: string, payload: { metadata: Record<string, unknown> }) => {
+    linkQuotation: async (current: LeadEntity, quotation: { id: string; folio: string }) => {
       calls.push("link-quotation");
-      return { ...lead, metadata: payload.metadata };
+      return { ...current, metadata: { ...current.metadata, quotationId: quotation.id, quotationFolio: quotation.folio } };
     }
   } as unknown as LeadRepository;
   const quotationService = {
-    createWebsiteDraft: async () => {
+    createWebsiteDraft: async (_lead: LeadEntity, payload: { products: unknown[] }) => {
+      assert.deepEqual(payload.products, [supplierProduct]);
       calls.push("draft");
       return { id: "quote-123", folio: "ZV-123" };
     }
   } as unknown as QuotationService;
-  const service = new LeadService(repository, quotationService);
+  const service = new LeadService(repository, quotationService, resolveProducts);
 
   const contactResponse = await service.submitWebsite(websiteLeadPayloadSchema.parse(contact));
-  assert.deepEqual(contactResponse, { id: "lead-123", type: "contact", status: "received" });
+  assert.deepEqual(contactResponse, { id: "lead-123", type: "contact", status: "received", reference: "SOL-LEAD-123" });
   assert.deepEqual(calls, ["contact:Ana Ruiz"]);
 
   const quotationResponse = await service.submitWebsite(websiteLeadPayloadSchema.parse(quotation));
-  assert.deepEqual(quotationResponse, { id: "lead-123", type: "quotation", status: "received", quotationId: "quote-123" });
+  assert.deepEqual(quotationResponse, { id: "lead-123", type: "quotation", status: "received", quotationId: "quote-123", reference: "ZV-123" });
   assert.deepEqual(calls, ["contact:Ana Ruiz", "quotation-lead", "draft", "link-quotation"]);
 });
 
@@ -89,9 +93,41 @@ test("quotation failure removes its new CRM lead", async () => {
   const quotationService = {
     createWebsiteDraft: async () => { throw new Error("Database unavailable"); }
   } as unknown as QuotationService;
-  const service = new LeadService(repository, quotationService);
+  const service = new LeadService(repository, quotationService, resolveProducts);
   await assert.rejects(service.submitWebsite(websiteLeadPayloadSchema.parse(quotation)), /Database unavailable/);
   assert.equal(deletedId, "lead-123");
+});
+
+test("a keyed website request survives a quotation failure and keeps the same identity on retry", async () => {
+  const ids: string[] = [];
+  let saved = lead;
+  let attempts = 0;
+  const service = new LeadService({
+    findWebsiteSubmission: async (submission) => ids.includes(submission.id) ? saved : null,
+    createWebsite: async (_payload, submission) => {
+      assert.ok(submission?.id);
+      ids.push(submission.id);
+      saved = { ...saved, products: [supplierProduct] };
+      return saved;
+    },
+    deleteById: async () => { assert.fail("A resumable website lead must not be deleted"); return false; },
+    markWebsiteNoticesQueued: async () => {},
+    linkQuotation: async (current, quote) => (saved = {
+      ...current,
+      metadata: { quotationId: quote.id, quotationFolio: quote.folio }
+    })
+  } as LeadRepository, {
+    createWebsiteDraft: async () => {
+      if (++attempts === 1) throw new Error("Database unavailable");
+      return { id: "quote-123", folio: "ZIV-123" };
+    }
+  } as unknown as QuotationService, resolveProducts, async () => {});
+  const request = websiteLeadPayloadSchema.parse({ ...quotation, requestId: "recover-this-submission" });
+  await assert.rejects(service.submitWebsite(request), /Database unavailable/);
+  const receipt = await service.submitWebsite(request);
+  assert.deepEqual(await service.submitWebsite(request), receipt);
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(attempts, 2);
 });
 
 test("public HTTP route needs no panel token and returns no contact details", async () => {

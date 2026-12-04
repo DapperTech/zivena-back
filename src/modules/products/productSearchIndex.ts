@@ -4,10 +4,13 @@ import { SubCategoryModel } from "../subCategories/subCategory.model";
 import { ProductModel } from "./product.model";
 import { productSlug } from "./productSlug";
 import { ProductImage } from "./product.types";
+import { publicProductText } from "./publicProductText";
 
 type SearchSourceProduct = {
   id: string;
   slug?: string;
+  publicName?: string;
+  publicSku?: string;
   sku: string;
   name: string;
   categoryIds: string[];
@@ -61,6 +64,7 @@ const compareText = (left: string, right: string): number =>
   left.localeCompare(right, "es", { sensitivity: "base", numeric: true });
 
 class ProductSearchIndex {
+  constructor(private readonly audience: "internal" | "website") {}
   private fuse: Fuse<SearchIndexProduct> | null = null;
   private records: SearchIndexProduct[] = [];
   private loading: Promise<void> | null = null;
@@ -161,13 +165,15 @@ class ProductSearchIndex {
   private async load(): Promise<void> {
     const [products, categories, subcategories] = await Promise.all([
       ProductModel.find(
-        {},
+        this.audience === "website" ? { publicSku: { $type: "string" }, publicName: { $type: "string" } } : {},
         {
           _id: 0,
           id: 1,
           slug: 1,
           sku: 1,
           name: 1,
+          publicName: 1,
+          publicSku: 1,
           categoryIds: 1,
           subcategoryIds: 1,
           description: 1,
@@ -189,23 +195,27 @@ class ProductSearchIndex {
         const categoryTitles = titlesFor(product.categoryIds, categoryNames);
         const subcategoryTitles = titlesFor(product.subcategoryIds, subcategoryNames);
 
+        const website = this.audience === "website";
+        const name = website ? product.publicName! : product.name;
+        const sku = website ? product.publicSku! : product.sku;
+        const text = (value: string) => website ? publicProductText(value, product) : value;
         return {
           id: product.id,
           slug: product.slug || productSlug(product.name, product.sku),
-          sku: product.sku,
-          name: product.name,
+          sku,
+          name,
           categoryIds: product.categoryIds,
           subcategoryIds: product.subcategoryIds,
           categoryTitles,
           subcategoryTitles,
           image: product.images[0],
-          normalizedSku: compact(product.sku),
-          normalizedName: normalizeText(product.name),
+          normalizedSku: compact(sku),
+          normalizedName: normalizeText(name),
           normalizedCategories: categoryTitles.map(normalizeText),
           normalizedSubcategories: subcategoryTitles.map(normalizeText),
-          normalizedDescription: normalizeText(product.description),
+          normalizedDescription: normalizeText(text(product.description)),
           normalizedAttributes: normalizeText(
-            product.additionalAttributes.map((attribute) => attribute.value).join(" ")
+            product.additionalAttributes.map((attribute) => text(attribute.value)).join(" ")
           )
         };
       }
@@ -230,4 +240,5 @@ class ProductSearchIndex {
   }
 }
 
-export const productSearchIndex = new ProductSearchIndex();
+export const productSearchIndex = new ProductSearchIndex("internal");
+export const websiteProductSearchIndex = new ProductSearchIndex("website");

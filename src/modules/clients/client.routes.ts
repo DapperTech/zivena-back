@@ -19,3 +19,4 @@ clientRoutes.get("/", clientController.list);
 clientRoutes.get("/:id", validate(clientByIdSchema), clientController.getById);
 clientRoutes.post("/", requireRole("admin"), validate(createClientSchema), clientController.create);
 clientRoutes.patch("/:id", requireRole("admin"), validate(updateClientSchema), clientController.update);
+clientRoutes.delete("/:id", requireRole("admin"), validate(clientByIdSchema), clientController.archive);

@@ -3,10 +3,15 @@ import { InferSchemaType, Schema, model, models } from "mongoose";
 const leadProductSchema = new Schema(
   {
     productId: { type: String, default: null },
+    publicName: { type: String, trim: true },
+    publicSku: { type: String, trim: true },
     sku: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
+    variantLabel: { type: String, trim: true },
     quantity: { type: Number, required: true, min: 1 },
     technique: { type: String, default: null, trim: true },
+    variantId: { type: String, trim: true },
+    variant: { type: String, trim: true },
     imageUrl: { type: String, default: null, trim: true }
   },
   { _id: false }
@@ -43,6 +48,7 @@ const leadSchema = new Schema(
       default: "new",
       index: true
     },
+    boardPosition: { type: String },
     priority: {
       type: String,
       enum: ["low", "medium", "high"],
@@ -56,6 +62,11 @@ const leadSchema = new Schema(
     notes: { type: String, default: null },
     products: { type: [leadProductSchema], default: [] },
     assignedTo: { type: leadAssigneeSchema, default: null },
+    archivedAt: Date,
+    archivedBy: String,
+    websiteSubmissionDigest: String,
+    websiteReceiptQueuedAt: Date,
+    firstContactAt: Date,
     metadata: { type: Schema.Types.Mixed, default: {} },
     lastActivityAt: { type: Date, required: true, default: Date.now, index: true }
   },

@@ -1,3 +1,4 @@
+import { sendCatalogPhoto } from "./referencePhoto";
 import { Router } from "express";
 import { validate } from "../../middlewares/validate";
 import { sendSuccess } from "../../shared/http/response";
@@ -7,6 +8,28 @@ import {
   catalogSlugRequestSchema, subcategoriesRequestSchema
 } from "./catalog.dto";
 import { WebsiteCatalogRepository } from "./catalog.repository";
+import { publicSkuPattern } from "../products/publicIdentity";
+
+export const createLegacyProductRedirectRoutes = (repository = new WebsiteCatalogRepository()): Router => {
+  const router = Router();
+  router.get("/producto/:reference", async (req, res, next) => {
+    const reference = String(req.params.reference);
+    if (!/^[a-z0-9_-]{1,360}$/i.test(reference)) return next();
+    const slug = await repository.legacyProductSlug(reference);
+    const query = req.originalUrl.indexOf("?");
+    if (slug) {
+      res.redirect(301, "/producto/" + encodeURIComponent(slug) + "/" + (query >= 0 ? req.originalUrl.slice(query) : ""));
+      return;
+    }
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(reference) && await repository.productBySlug(reference)) {
+      res.setHeader("Cache-Control", "no-store");
+      res.redirect(302, "/ficha-catalogo/?producto=" + encodeURIComponent(reference));
+      return;
+    }
+    next();
+  });
+  return router;
+};
 
 /** Public website API v2: GET routes only, independent from panel API v1. */
 export const createWebsiteCatalogRoutes = (
@@ -14,6 +37,15 @@ export const createWebsiteCatalogRoutes = (
 ): Router => {
   const router = Router();
 
+  router.get("/images/:sku/:slot", async (req, res) => {
+    const { sku, slot } = req.params;
+    if (!publicSkuPattern.test(sku) || !/^\d{1,4}(?:-\d{1,4})?$/.test(slot)) {
+      throw new NotFoundAppError("Photo not found");
+    }
+    const sources = await repository.photo(sku, slot, req.query.thumbnail === "1");
+    if (!sources.length) throw new NotFoundAppError("Photo not found");
+    await sendCatalogPhoto(sources, res);
+  });
   router.get("/categories", async (_req, res) => {
     sendSuccess(res, await repository.categories());
   });

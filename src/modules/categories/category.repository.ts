@@ -1,6 +1,6 @@
 import { CreateCategoryDto, UpdateCategoryDto } from "./category.dto";
 import { CategoryModel } from "./category.model";
-import { CatalogCategory, CategoryEntity } from "./category.types";
+import { CatalogCategory, CategoryEntity, CategoryOption } from "./category.types";
 import { ProductModel } from "../products/product.model";
 
 const mapToEntity = (document: Record<string, unknown>): CategoryEntity => {
@@ -9,6 +9,10 @@ const mapToEntity = (document: Record<string, unknown>): CategoryEntity => {
 };
 
 export class CategoryRepository {
+  async findOptions(): Promise<CategoryOption[]> {
+    return CategoryModel.find({}, { _id: 0, id: 1, name: 1 }).sort({ sortOrder: 1 }).lean();
+  }
+
   async findAll(): Promise<CatalogCategory[]> {
     const [documents, productCounts] = await Promise.all([
       CategoryModel.find().sort({ sortOrder: 1 }).lean(),
@@ -30,7 +34,7 @@ export class CategoryRepository {
         { $project: { categoryIds: 1 } },
         { $unwind: "$categoryIds" },
         { $group: { _id: "$categoryIds", count: { $sum: 1 } } }
-      ])
+      ]).allowDiskUse(true)
     ]);
     const countById = new Map(productCounts.map((item) => [item._id, item.count]));
     return documents.map((document) => ({

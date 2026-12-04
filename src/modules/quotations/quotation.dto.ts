@@ -8,6 +8,9 @@ import {
 } from "../../shared/validation/commonSchemas";
 
 const optionalText = (max: number) => z.string().trim().max(max).optional();
+const optionalDate = z.iso.date().transform((value) => new Date(value))
+  .or(z.iso.datetime({ offset: true }).transform((value) => new Date(value))).nullable().optional();
+const versionSchema = z.number().int().nonnegative();
 
 const addressSchema = z.object({
   street: optionalText(140),
@@ -47,32 +50,34 @@ const quotationItemSchema = z.object({
 });
 
 const editableQuotationSchema = z.object({
-  clientId: objectIdSchema.optional(),
+  clientId: objectIdSchema.nullable().optional(),
   contact: quotationContactSchema,
   products: z.array(quotationItemSchema).min(1).max(100),
   address: addressSchema.optional(),
   status: z
-    .enum(["draft", "generated", "sent", "approved", "rejected", "expired"])
-    .default("draft"),
-  taxRate: z.number().finite().min(0).max(100).default(16),
-  currency: z.string().trim().length(3).default("MXN"),
-  expiresAt: z.coerce.date().optional(),
-  notes: optionalText(8000),
-  terms: optionalText(4000),
+    .enum(["draft", "generated", "sent", "approved", "rejected", "expired"]),
+  taxRate: z.number().finite().min(0).max(100),
+  currency: z.string().trim().length(3),
+  expiresAt: optionalDate,
+  notes: optionalText(8000).nullable(),
+  terms: optionalText(4000).nullable(),
   assignedTo: quotationAssigneeSchema.optional(),
-  metadata: metadataSchema
+  metadata: metadataSchema.removeDefault()
 });
 
 export const createQuotationSchema = z.object({
   body: editableQuotationSchema.extend({
-    status: z.literal("draft").default("draft")
+    status: z.literal("draft").default("draft"),
+    taxRate: editableQuotationSchema.shape.taxRate.default(16),
+    currency: editableQuotationSchema.shape.currency.default("MXN"),
+    metadata: metadataSchema
   }),
   params: emptyBodySchema,
   query: emptyQuerySchema
 });
 
 export const updateQuotationSchema = z.object({
-  body: editableQuotationSchema.partial(),
+  body: editableQuotationSchema.partial().extend({ expectedVersion: versionSchema }),
   params: idParamsSchema,
   query: emptyQuerySchema
 });
@@ -80,7 +85,7 @@ export const updateQuotationSchema = z.object({
 export const listQuotationsSchema = z.object({
   body: emptyBodySchema,
   params: emptyBodySchema,
-  query: emptyQuerySchema
+  query: z.object({ clientId: objectIdSchema.optional(), view: z.literal("summary").optional() })
 });
 
 export const quotationByIdSchema = z.object({
@@ -90,7 +95,7 @@ export const quotationByIdSchema = z.object({
 });
 
 export const generateQuotationSchema = z.object({
-  body: emptyBodySchema,
+  body: z.object({ expectedVersion: versionSchema }),
   params: idParamsSchema,
   query: emptyQuerySchema
 });

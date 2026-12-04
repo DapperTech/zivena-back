@@ -9,7 +9,10 @@ export class QuotationController extends BaseController {
 
   list = this.execute(async (req, res) => {
     if (!req.user) throw new UnauthorizedAppError();
-    this.ok(res, await this.service.list(req.user));
+    const clientId = typeof req.query.clientId === "string" ? req.query.clientId : undefined;
+    this.ok(res, req.query.view === "summary"
+      ? await this.service.listSummaries(req.user, clientId)
+      : await this.service.list(req.user, clientId));
   });
 
   getById = this.execute(async (req, res) => {
@@ -29,7 +32,12 @@ export class QuotationController extends BaseController {
 
   generate = this.execute(async (req, res) => {
     if (!req.user) throw new UnauthorizedAppError();
-    this.ok(res, await this.service.generate(String(req.params.id), req.user));
+    this.ok(res, await this.service.generate(String(req.params.id), req.user, req.body.expectedVersion));
+  });
+
+  revise = this.execute(async (req, res) => {
+    if (!req.user) throw new UnauthorizedAppError();
+    this.ok(res, await this.service.revise(String(req.params.id), req.user, req.body.expectedVersion));
   });
 
   delete = this.execute(async (req, res) => {

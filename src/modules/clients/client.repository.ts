@@ -1,14 +1,15 @@
 ﻿import { IRepository } from "../../shared/repositories/IRepository";
 import { CreateClientDto, UpdateClientDto } from "./client.dto";
 import { ClientModel } from "./client.model";
-import { ClientEntity } from "./client.types";
+import { ClientEntity, ClientSummary, commercialClient } from "./client.types";
 
 const mapToEntity = (doc: {
   _id: { toString(): string };
   name: string;
-  email?: string;
+  company?: string | null;
+  email?: string | null;
   addresses: ClientEntity["addresses"];
-  phone?: string;
+  phone?: string | null;
   fiscalData: ClientEntity["fiscalData"];
   metadata: Record<string, unknown>;
   isActive: boolean;
@@ -17,9 +18,10 @@ const mapToEntity = (doc: {
 }): ClientEntity => ({
   id: doc._id.toString(),
   name: doc.name,
-  email: doc.email,
+  company: doc.company ?? undefined,
+  email: doc.email ?? undefined,
   addresses: doc.addresses,
-  phone: doc.phone,
+  phone: doc.phone ?? undefined,
   fiscalData: doc.fiscalData,
   metadata: doc.metadata,
   isActive: doc.isActive,
@@ -33,6 +35,14 @@ export class ClientRepository implements IRepository<ClientEntity, CreateClientD
     return docs.map((doc) => mapToEntity(doc));
   }
 
+  async findSummaries(): Promise<ClientSummary[]> {
+    const docs = await ClientModel.find().select("name company email phone isActive createdAt updatedAt")
+      .sort({ createdAt: -1 }).lean();
+    return docs.map(({ _id, ...doc }) => commercialClient({
+      ...doc, id: String(_id), company: doc.company ?? undefined, email: doc.email ?? undefined, phone: doc.phone ?? undefined
+    }));
+  }
+
   async findById(id: string): Promise<ClientEntity | null> {
     const doc = await ClientModel.findById(id);
     return doc ? mapToEntity(doc) : null;
@@ -44,8 +54,10 @@ export class ClientRepository implements IRepository<ClientEntity, CreateClientD
   }
 
   async updateById(id: string, payload: UpdateClientDto): Promise<ClientEntity | null> {
-    const doc = await ClientModel.findByIdAndUpdate(id, payload, {
-      new: true,
+    const { expectedUpdatedAt, ...changes } = payload;
+    const filter = { _id: id, ...(expectedUpdatedAt && { updatedAt: expectedUpdatedAt }) };
+    const doc = await ClientModel.findOneAndUpdate(filter, { $set: changes }, {
+      returnDocument: "after",
       runValidators: true
     });
 

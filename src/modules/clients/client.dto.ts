@@ -1,5 +1,5 @@
 ﻿import { z } from "zod";
-import { emptyBodySchema, emptyQuerySchema, idParamsSchema, metadataSchema } from "../../shared/validation/commonSchemas";
+import { emptyBodySchema, emptyQuerySchema, metadataSchema, objectIdSchema } from "../../shared/validation/commonSchemas";
 
 const addressSchema = z.object({
   street: z.string().max(140).optional(),
@@ -19,31 +19,39 @@ const fiscalDataSchema = z.object({
   taxRegime: z.string().max(120).optional()
 });
 
+const clientIdParams = z.object({ id: objectIdSchema });
+
 const clientPayloadSchema = z.object({
-  name: z.string().min(2).max(160),
-  email: z.string().email().optional(),
-  addresses: z.array(addressSchema).default([]),
-  phone: z.string().min(7).max(30).optional(),
-  fiscalData: fiscalDataSchema.default({}),
-  metadata: metadataSchema,
-  isActive: z.boolean().default(true)
+  name: z.string().trim().min(2).max(160),
+  company: z.string().trim().max(180).nullable().optional(),
+  email: z.string().trim().email().nullable().optional(),
+  addresses: z.array(addressSchema),
+  phone: z.string().trim().max(40).nullable().optional(),
+  fiscalData: fiscalDataSchema,
+  metadata: metadataSchema.removeDefault(),
+  isActive: z.boolean()
 });
 
 export const createClientSchema = z.object({
-  body: clientPayloadSchema,
+  body: clientPayloadSchema.extend({
+    addresses: clientPayloadSchema.shape.addresses.default([]),
+    fiscalData: fiscalDataSchema.default({}),
+    metadata: metadataSchema,
+    isActive: z.boolean().default(true)
+  }),
   params: emptyBodySchema,
   query: emptyQuerySchema
 });
 
 export const updateClientSchema = z.object({
-  body: clientPayloadSchema.partial(),
-  params: idParamsSchema,
+  body: clientPayloadSchema.partial().extend({ expectedUpdatedAt: z.coerce.date().optional() }),
+  params: clientIdParams,
   query: emptyQuerySchema
 });
 
 export const clientByIdSchema = z.object({
   body: emptyBodySchema,
-  params: idParamsSchema,
+  params: clientIdParams,
   query: emptyQuerySchema
 });
 

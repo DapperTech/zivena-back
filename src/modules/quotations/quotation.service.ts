@@ -1,11 +1,14 @@
 import { AuthUser } from "../../shared/auth/types";
+import { mongo } from "mongoose";
+import { ClientRepository } from "../clients/client.repository";
 import {
   ConflictAppError,
   ForbiddenAppError,
   NotFoundAppError,
   ValidationAppError
 } from "../../shared/errors/AppError";
-import type { WebsiteLeadDto } from "../leads/lead.dto";
+import type { ResolvedWebsiteLead } from "../leads/websiteProducts";
+import { ProductModel } from "../products/product.model";
 import { LeadRepository } from "../leads/lead.repository";
 import type { LeadEntity } from "../leads/lead.types";
 import {
@@ -20,7 +23,9 @@ import {
 import {
   QuotationAssignee,
   QuotationEntity,
-  QuotationItem
+  QuotationItem,
+  QuotationRevision,
+  QuotationStatus
 } from "./quotation.types";
 
 const DEFAULT_TERMS =
@@ -74,23 +79,75 @@ const calculateTotals = (
   };
 };
 
-const financialSignature = (products: QuotationItem[]): string =>
-  JSON.stringify(
-    products.map((item) => ({
-      productId: item.productId,
-      sku: item.sku,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice
-    }))
-  );
+const unpricedItems = (products: LeadEntity["products"]): QuotationItemDto[] =>
+  products.map((item) => ({
+    productId: item.productId ?? undefined,
+    sku: item.sku,
+    name: item.name,
+    imageUrl: item.imageUrl ?? undefined,
+    technique: item.technique ?? undefined,
+    metadata: {
+      ...((item.variant || item.variantLabel) && { variant: item.variant || item.variantLabel }),
+      ...(item.publicName && { publicName: item.publicName }),
+      ...(item.publicSku && { publicSku: item.publicSku }),
+      ...(item.variantId && { variantId: item.variantId })
+    },
+    quantity: item.quantity,
+    unitPrice: 0
+  }));
+
+const transitions: Record<QuotationStatus, QuotationStatus[]> = {
+  draft: [],
+  generated: ["sent", "approved", "rejected", "expired"],
+  sent: ["approved", "rejected", "expired"],
+  approved: [],
+  rejected: [],
+  expired: []
+};
+
+const snapshot = (quotation: QuotationEntity, generatedAt: Date, generatedBy?: string): QuotationRevision => ({
+  number: quotation.revision,
+  generatedAt,
+  generatedBy,
+  document: {
+    folio: quotation.folio,
+    clientId: quotation.clientId,
+    contact: quotation.contact,
+    products: quotation.products,
+    address: quotation.address,
+    subtotal: quotation.subtotal,
+    taxRate: quotation.taxRate,
+    tax: quotation.tax,
+    total: quotation.total,
+    currency: quotation.currency,
+    expiresAt: quotation.expiresAt,
+    notes: quotation.notes,
+    terms: quotation.terms
+  }
+});
+
+const checkVersion = (quotation: QuotationEntity, expectedVersion: number): void => {
+  if (quotation.version !== expectedVersion) throw new ConflictAppError("Quotation was updated by someone else");
+};
+
+const checkHistorySize = (quotation: QuotationEntity, revision?: QuotationRevision): void => {
+  if (revision && mongo.BSON.calculateObjectSize({ ...quotation, next: revision }) > 14 * 1024 * 1024) {
+    throw new ConflictAppError("Quotation history has reached its storage limit");
+  }
+};
 
 export class QuotationService {
   private readonly leadRepository = new LeadRepository();
+  private readonly clientRepository = new ClientRepository();
 
   constructor(private readonly repository: QuotationRepository) {}
 
-  list(user: AuthUser): Promise<QuotationEntity[]> {
-    return this.repository.findAll(isAdmin(user) ? undefined : user.uid);
+  list(user: AuthUser, clientId?: string): Promise<QuotationEntity[]> {
+    return this.repository.findAll(isAdmin(user) ? undefined : user.uid, clientId);
+  }
+
+  listSummaries(user: AuthUser, clientId?: string) {
+    return this.repository.findSummaries(isAdmin(user) ? undefined : user.uid, clientId);
   }
 
   async getById(id: string, user: AuthUser): Promise<QuotationEntity> {
@@ -100,6 +157,7 @@ export class QuotationService {
   }
 
   async create(payload: CreateQuotationDto, user: AuthUser): Promise<QuotationEntity> {
+    if (payload.clientId) await this.assertActiveClient(payload.clientId);
     const totals = calculateTotals(payload.products, payload.taxRate);
     const assignedTo = isAdmin(user)
       ? (payload.assignedTo ?? assigneeFromUser(user))
@@ -113,9 +171,9 @@ export class QuotationService {
       address: payload.address,
       status: "draft",
       currency: payload.currency.toUpperCase(),
-      expiresAt: payload.expiresAt ?? daysFromNow(15),
+      expiresAt: payload.expiresAt === undefined ? daysFromNow(15) : payload.expiresAt,
       notes: payload.notes,
-      terms: payload.terms ?? DEFAULT_TERMS,
+      terms: payload.terms === undefined ? DEFAULT_TERMS : payload.terms,
       assignedTo,
       metadata: {
         ...payload.metadata,
@@ -132,22 +190,19 @@ export class QuotationService {
   ): Promise<QuotationEntity> {
     const current = await this.findOrThrow(id);
     this.assertCanAccess(current, user);
+    checkVersion(current, payload.expectedVersion);
+    if (payload.clientId && payload.clientId !== current.clientId) {
+      await this.assertActiveClient(payload.clientId);
+    }
 
-    if (payload.status === "generated") {
+    if (payload.status === "generated" && current.status !== "generated") {
       throw new ValidationAppError("Use the generate action to generate a quotation");
     }
     if (!isAdmin(user) && payload.assignedTo) {
       throw new ForbiddenAppError("Sales users cannot reassign quotations");
     }
-    if (
-      current.status === "draft" &&
-      payload.status &&
-      ["sent", "approved"].includes(payload.status)
-    ) {
-      throw new ConflictAppError("Generate the quotation before changing its status");
-    }
-
     const {
+      expectedVersion: _expectedVersion,
       products,
       taxRate,
       metadata,
@@ -156,10 +211,18 @@ export class QuotationService {
       currency,
       ...editableFields
     } = payload;
+    const statusChanged = status !== undefined && status !== current.status;
+    if (statusChanged && !transitions[current.status].includes(status)) {
+      throw new ConflictAppError("Invalid quotation status transition");
+    }
+    if (current.status !== "draft" &&
+      (products || taxRate !== undefined || currency || metadata || Object.keys(editableFields).length)) {
+      throw new ConflictAppError("Create a new revision before editing an issued quotation");
+    }
     const updatePayload: Partial<QuotationWritePayload> = {
       ...editableFields,
       ...(currency ? { currency: currency.toUpperCase() } : {}),
-      ...(status ? { status } : {}),
+      ...(statusChanged ? { status } : {}),
       ...(metadata ? { metadata: { ...current.metadata, ...metadata } } : {}),
       ...(assignedTo && isAdmin(user) ? { assignedTo } : {})
     };
@@ -169,29 +232,27 @@ export class QuotationService {
         products ?? current.products,
         taxRate ?? current.taxRate
       );
-      const financialChanged =
-        (products
-          ? financialSignature(totals.products) !==
-            financialSignature(current.products)
-          : false) || totals.taxRate !== current.taxRate;
       Object.assign(updatePayload, totals);
-      if (current.status !== "draft") {
-        if (financialChanged) {
-          updatePayload.status = "draft";
-          updatePayload.generatedAt = null;
-        }
-      }
     }
 
-    const quotation = await this.repository.updateById(id, updatePayload);
-    if (!quotation) throw new NotFoundAppError("Quotation not found");
-    await this.syncLead(quotation);
+    if (!Object.keys(updatePayload).length) return current;
+    const quotation = await this.repository.updateById(current, updatePayload, {
+      ...(statusChanged && { events: [{ revision: current.revision, status, at: new Date(), by: user.uid }] })
+    });
+    if (!quotation) throw new ConflictAppError("Quotation was updated by someone else");
+    await this.syncLead(quotation, statusChanged);
     return quotation;
   }
 
-  async generate(id: string, user: AuthUser): Promise<QuotationEntity> {
+  async generate(id: string, user: AuthUser, expectedVersion: number): Promise<QuotationEntity> {
     const current = await this.findOrThrow(id);
     this.assertCanAccess(current, user);
+    checkVersion(current, expectedVersion);
+    if (current.status !== "draft") throw new ConflictAppError("Only draft quotations can be issued");
+
+    if (!current.products.length) {
+      throw new ValidationAppError("Add at least one product before generating");
+    }
 
     const missingPrices = current.products
       .filter((item) => item.unitPrice <= 0)
@@ -202,15 +263,45 @@ export class QuotationService {
       });
     }
 
-    const totals = calculateTotals(current.products, current.taxRate);
-    const quotation = await this.repository.updateById(id, {
+    const totals = calculateTotals(await this.capturePublicProductNames(current.products), current.taxRate);
+    const generatedAt = new Date();
+    const revision = snapshot({ ...current, ...totals }, generatedAt, user.uid);
+    checkHistorySize(current, revision);
+    const quotation = await this.repository.updateById(current, {
       ...totals,
       status: "generated",
-      generatedAt: new Date()
+      generatedAt
+    }, {
+      revision,
+      events: [{ revision: current.revision, status: "generated", at: generatedAt, by: user.uid }]
     });
-    if (!quotation) throw new NotFoundAppError("Quotation not found");
-    await this.syncLead(quotation);
+    if (!quotation) throw new ConflictAppError("Quotation was updated by someone else");
+    await this.syncLead(quotation, true);
     return quotation;
+  }
+
+  async revise(id: string, user: AuthUser, expectedVersion: number): Promise<QuotationEntity> {
+    const current = await this.findOrThrow(id);
+    this.assertCanAccess(current, user);
+    checkVersion(current, expectedVersion);
+    if (current.status === "draft") throw new ConflictAppError("There is already an editable draft");
+
+    // An older issue has no sealed copy. Retain its last recorded document when moving it into revision control.
+    const legacy = current.revisions.some(({ number }) => number === current.revision)
+      ? undefined : snapshot(current, current.generatedAt ?? current.updatedAt);
+    checkHistorySize(current, legacy);
+    const revision = current.revision + 1;
+    const legacyApproval = current.status === "approved" &&
+      !current.events.some(event => event.status === "approved" && event.revision === current.revision)
+      ? [{ revision: current.revision, status: "approved" as const, at: current.updatedAt, estimatedAt: true as const }]
+      : [];
+    const saved = await this.repository.updateById(current, { status: "draft", generatedAt: null, revision }, {
+      revision: legacy,
+      events: [...legacyApproval, { revision, status: "draft", at: new Date(), by: user.uid }]
+    });
+    if (!saved) throw new ConflictAppError("Quotation was updated by someone else");
+    await this.syncLead(saved, false);
+    return saved;
   }
 
   async delete(id: string, user: AuthUser): Promise<void> {
@@ -219,40 +310,65 @@ export class QuotationService {
     if (current.status !== "draft") {
       throw new ConflictAppError("Only draft quotations can be deleted");
     }
-    if (current.source === "website") {
+    if (current.leadId || current.source === "website") {
       throw new ConflictAppError(
-        "Website quotation drafts stay linked to their CRM opportunity"
+        "Linked quotation drafts stay with their CRM opportunity"
       );
     }
-    if (!(await this.repository.deleteById(id))) {
-      throw new NotFoundAppError("Quotation not found");
+    if (current.revisions.length) throw new ConflictAppError("An issued quotation must retain its history");
+    if (!(await this.repository.deleteById(current))) {
+      throw new ConflictAppError("Quotation was updated by someone else");
     }
+  }
+
+  private async capturePublicProductNames(items: QuotationItem[]): Promise<QuotationItem[]> {
+    const ids = items.flatMap(item => item.productId && (!item.metadata.publicName || !item.metadata.publicSku) ? [item.productId] : []);
+    if (!ids.length) return items;
+    const products = await ProductModel.find({ id: { $in: ids } },
+      { id: 1, publicName: 1, publicSku: 1 }).lean();
+    const byId = new Map(products.map(product => [product.id, product]));
+    return items.map(item => {
+      const product = item.productId ? byId.get(item.productId) : undefined;
+      if (!product?.publicName || !product.publicSku || (item.metadata.publicName && item.metadata.publicSku)) return item;
+      return { ...item, metadata: { ...item.metadata, publicName: product.publicName, publicSku: product.publicSku } };
+    });
+  }
+
+  async createLeadDraft(lead: LeadEntity, user: AuthUser): Promise<QuotationEntity> {
+    const quotation = await this.repository.createForLead({
+      leadId: lead.id,
+      source: lead.source === "websiteQuote" ? "website" : "manual",
+      contact: {
+        name: lead.contactName,
+        company: lead.company ?? undefined,
+        email: lead.email ?? undefined,
+        phone: lead.phone ?? undefined
+      },
+      ...calculateTotals(unpricedItems(lead.products ?? []), 16),
+      status: "draft",
+      currency: "MXN",
+      expiresAt: daysFromNow(15),
+      terms: DEFAULT_TERMS,
+      assignedTo: lead.assignedTo ?? assigneeFromUser(user),
+      metadata: {
+        createdByUid: user.uid,
+        createdByName: user.name ?? user.email
+      }
+    });
+    this.assertCanAccess(quotation, user);
+    return quotation;
   }
 
   async createWebsiteDraft(
     lead: LeadEntity,
-    payload: WebsiteLeadDto
+    payload: ResolvedWebsiteLead
   ): Promise<QuotationEntity> {
-    const existing = await this.repository.findByLeadId(lead.id);
-    if (existing) return existing;
+    const totals = calculateTotals(unpricedItems(payload.products), 16);
 
-    const totals = calculateTotals(
-      payload.products.map((item) => ({
-        productId: item.productId,
-        sku: item.sku,
-        name: item.name,
-        imageUrl: item.imageUrl,
-        technique: item.technique,
-        quantity: item.quantity,
-        unitPrice: 0,
-        metadata: {}
-      })),
-      16
-    );
-
-    return this.repository.create({
+    return this.repository.createForLead({
       leadId: lead.id,
       source: "website",
+      assignedTo: lead.assignedTo,
       contact: {
         name: payload.name,
         company: payload.company,
@@ -279,7 +395,13 @@ export class QuotationService {
     assignedTo?: QuotationAssignee
   ): Promise<void> {
     if (!assignedTo) return;
-    await this.repository.updateByLeadId(leadId, { assignedTo });
+    await this.repository.assignByLeadId(leadId, assignedTo);
+  }
+
+  private async assertActiveClient(id: string): Promise<void> {
+    const client = await this.clientRepository.findById(id);
+    if (!client) throw new NotFoundAppError("Client not found");
+    if (!client.isActive) throw new ConflictAppError("Archived clients cannot be linked");
   }
 
   private async findOrThrow(id: string): Promise<QuotationEntity> {
@@ -288,14 +410,16 @@ export class QuotationService {
     return quotation;
   }
 
-  private async syncLead(quotation: QuotationEntity): Promise<void> {
+  private async syncLead(quotation: QuotationEntity, moveStage: boolean): Promise<void> {
     if (!quotation.leadId) return;
     await this.leadRepository.syncQuotation(quotation.leadId, {
+      id: quotation.id,
       folio: quotation.folio,
       status: quotation.status,
       total: quotation.total,
-      currency: quotation.currency
-    });
+      currency: quotation.currency,
+      version: quotation.version
+    }, moveStage);
   }
 
   private assertCanAccess(quotation: QuotationEntity, user: AuthUser): void {

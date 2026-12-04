@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { booleanQuerySchema } from "../../shared/validation/commonSchemas";
 
+const facetValues = (valuePattern: RegExp) => z.union([
+  z.string().max(4200).transform(value => value.split(",")),
+  z.array(z.string()).max(300),
+])
+  .transform(values => [...new Set(values)])
+  .pipe(z.array(z.string().regex(valuePattern)).max(300)).optional();
+
 export const catalogQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(96).default(24),
@@ -9,6 +16,9 @@ export const catalogQuerySchema = z.object({
   subcategory: z.string().trim().min(1).max(140).optional(),
   featured: booleanQuerySchema.optional(),
   isHot: booleanQuerySchema.optional(),
+  facets: booleanQuerySchema.optional(),
+  colors: facetValues(/^[a-z]{1,20}$/),
+  capacities: facetValues(/^\d{1,8}(?:\.\d{1,5})?-(?:ml|oz)$/),
   sort: z.enum(["relevance", "name-asc", "name-desc", "sku"]).default("relevance"),
   view: z.enum(["summary", "detail"]).default("summary")
 });

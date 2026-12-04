@@ -2,13 +2,17 @@
 import { ConflictAppError } from "../../shared/errors/AppError";
 import { CreateCategoryDto, UpdateCategoryDto } from "./category.dto";
 import { CategoryRepository } from "./category.repository";
-import { CatalogCategory, CategoryEntity } from "./category.types";
+import { CatalogCategory, CategoryEntity, CategoryOption } from "./category.types";
 
 export class CategoryService {
   constructor(private readonly categoryRepository: CategoryRepository) {}
 
   async listCategories(): Promise<CatalogCategory[]> {
     return this.categoryRepository.findAll();
+  }
+
+  async listOptions(): Promise<CategoryOption[]> {
+    return this.categoryRepository.findOptions();
   }
 
   async getCategoryById(id: string): Promise<CategoryEntity> {

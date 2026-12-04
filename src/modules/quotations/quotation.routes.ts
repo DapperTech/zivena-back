@@ -28,6 +28,7 @@ quotationRoutes.post(
   validate(generateQuotationSchema),
   controller.generate
 );
+quotationRoutes.post("/:id/revisions", validate(generateQuotationSchema), controller.revise);
 quotationRoutes.get("/:id", validate(quotationByIdSchema), controller.getById);
 quotationRoutes.patch("/:id", validate(updateQuotationSchema), controller.update);
 quotationRoutes.delete("/:id", validate(quotationByIdSchema), controller.delete);

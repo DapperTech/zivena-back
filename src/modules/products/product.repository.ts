@@ -1,4 +1,4 @@
-import { PipelineStage } from "mongoose";
+import { PipelineStage, Types } from "mongoose";
 import { CategoryModel } from "../categories/category.model";
 import { ProductVisibilityModel } from "../productVisibility/productVisibility.model";
 import { ProductVisibilityRepository } from "../productVisibility/productVisibility.repository";
@@ -11,7 +11,8 @@ import {
   UpdateProductDto
 } from "./product.dto";
 import { ProductModel } from "./product.model";
-import { productSearchIndex } from "./productSearchIndex";
+import { productSearchIndex, websiteProductSearchIndex } from "./productSearchIndex";
+import { publicIdentity } from "./publicIdentity";
 import { productSlug } from "./productSlug";
 import {
   AdminCatalogPage,
@@ -233,21 +234,14 @@ export class ProductRepository {
     }
     if (query.search) {
       const search = new RegExp(escapeRegex(query.search), "i");
-      filter.$or = [{ name: search }, { sku: search }];
+      filter.$or = [{ name: search }, { sku: search }, { publicName: search }, { publicSku: search }];
     }
 
     const skip = (query.page - 1) * query.limit;
     const sort: Record<string, 1 | -1> =
-      query.sort === "name-desc" ? { name: -1 } : query.sort === "sku" ? { sku: 1 } : { name: 1 };
-    const visibilityMatch =
-      query.visibility === "visible"
-        ? [{ $match: { isVisible: true } }]
-        : query.visibility === "hidden"
-          ? [{ $match: { isVisible: false } }]
-          : [];
-
-    const pipeline: PipelineStage[] = [
-      { $match: filter },
+      query.sort === "name-desc" ? { name: -1, _id: -1 } : query.sort === "sku" ? { sku: 1, _id: 1 } : { name: 1, _id: 1 };
+    const pageStages = [{ $sort: sort }, { $skip: skip }, { $limit: query.limit }];
+    const visibilityStages = [
       {
         $lookup: {
           from: "productVisibility",
@@ -262,42 +256,52 @@ export class ProductRepository {
             $ifNull: [{ $arrayElemAt: ["$visibility.isVisible", 0] }, true]
           }
         }
-      },
-      ...(visibilityMatch as PipelineStage[]),
-      {
-        $project: {
-          _id: 0,
-          id: 1,
-          slug: 1,
-          sku: 1,
-          name: 1,
-          categoryIds: 1,
-          subcategoryIds: 1,
-          featured: 1,
-          isHot: { $eq: [{ $ifNull: ["$isHot", false] }, true] },
-          availability: 1,
-          image: { $arrayElemAt: ["$images", 0] },
-          isVisible: 1
-        }
-      },
-      {
-        $facet: {
-          items: [{ $sort: sort }, { $skip: skip }, { $limit: query.limit }],
-          total: [{ $count: "value" }]
-        }
       }
     ];
+    const project: PipelineStage.Project = {
+      $project: {
+        id: 1,
+        slug: 1,
+        sku: 1,
+        name: 1,
+        publicName: 1,
+        publicSku: 1,
+        categoryIds: 1,
+        subcategoryIds: 1,
+        featured: 1,
+        isHot: { $eq: [{ $ifNull: ["$isHot", false] }, true] },
+        availability: 1,
+        image: { $arrayElemAt: ["$images", 0] },
+        isVisible: 1
+      }
+    };
 
-    const [results, taxonomy] = await Promise.all([
-      ProductModel.aggregate<AdminCatalogAggregationResult>(pipeline).allowDiskUse(true),
-      this.taxonomy()
-    ]);
-    const result = results[0] ?? { items: [], total: [] };
-    const total = result.total[0]?.value ?? 0;
+    const page = query.visibility === "all"
+      ? Promise.all([
+          ProductModel.aggregate<AdminCatalogProduct>([
+            { $match: filter },
+            ...pageStages,
+            ...visibilityStages,
+            project,
+            { $unset: "_id" }
+          ]).allowDiskUse(true),
+          Object.keys(filter).length
+            ? ProductModel.countDocuments(filter)
+            : ProductModel.countDocuments({}).hint("_id_")
+        ])
+      : ProductModel.aggregate<AdminCatalogAggregationResult>([
+          { $match: filter },
+          ...visibilityStages,
+          { $match: { isVisible: query.visibility === "visible" } },
+          project,
+          { $facet: { items: [...pageStages, { $unset: "_id" }], total: [{ $count: "value" }] } }
+        ]).allowDiskUse(true).then(([result]) => [result?.items ?? [], result?.total[0]?.value ?? 0] as const);
+
+    const [[items, total], taxonomy] = await Promise.all([page, this.taxonomy()]);
     const totalPages = Math.ceil(total / query.limit);
 
     return {
-      items: result.items.map((product) => ({
+      items: items.map((product) => ({
         ...product,
         slug: product.slug || productSlug(product.name, product.sku),
         categoryTitles: titlesFor(product.categoryIds, taxonomy.categories),
@@ -314,8 +318,12 @@ export class ProductRepository {
   }
 
   async create(payload: CreateProductDto): Promise<ProductEntity> {
-    const document = await ProductModel.create({ ...payload, slug: productSlug(payload.name, payload.sku) });
+    const _id = new Types.ObjectId();
+    const document = await ProductModel.create({
+      ...payload, _id, slug: productSlug(payload.name, payload.sku), ...publicIdentity({ ...payload, _id })
+    });
     productSearchIndex.invalidate();
+    websiteProductSearchIndex.invalidate();
     return mapEntity(document.toObject() as unknown as Record<string, unknown>);
   }
 
@@ -348,6 +356,7 @@ export class ProductRepository {
         }
       }
       productSearchIndex.invalidate();
+      websiteProductSearchIndex.invalidate();
     }
     return document ? mapEntity(document as unknown as Record<string, unknown>) : null;
   }
@@ -358,6 +367,7 @@ export class ProductRepository {
 
     await this.visibilityRepository.deleteBySku(document.sku);
     productSearchIndex.invalidate();
+    websiteProductSearchIndex.invalidate();
     return true;
   }
 

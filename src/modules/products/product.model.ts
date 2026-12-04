@@ -85,6 +85,9 @@ const productSchema = new Schema<ProductRecord>(
   {
     id: { type: String, required: true },
     slug: String,
+    publicName: String,
+    publicSku: String,
+    publicSlug: String,
     sku: { type: String, required: true },
     name: { type: String, required: true },
     url: { type: String, required: true },
@@ -92,7 +95,7 @@ const productSchema = new Schema<ProductRecord>(
     productType: { type: String, required: true },
     categoryIds: { type: [String], default: [] },
     subcategoryIds: { type: [String], default: [] },
-    description: { type: String, required: true },
+    description: { type: String, default: "" },
     featured: { type: Boolean, required: true },
     isHot: { type: Boolean, default: false },
     availability: { type: availabilitySchema, required: true },
@@ -115,8 +118,14 @@ const productSchema = new Schema<ProductRecord>(
   }
 );
 
-// Applied explicitly after the slug backfill; production disables autoIndex.
+// Applied by migrations because production disables autoIndex.
 productSchema.index({ slug: 1 }, { unique: true, partialFilterExpression: { slug: { $type: "string" } } });
+productSchema.index({ name: 1, _id: 1 }, { name: "name_1__id_1" });
+export const publicProductIndexes = (["publicSku", "publicSlug"] as const).map(field => ({
+  key: { [field]: 1 as const },
+  options: { unique: true, partialFilterExpression: { [field]: { $type: "string" } } }
+}));
+for (const { key, options } of publicProductIndexes) productSchema.index(key, options);
 
 export const ProductModel = (models.Product as Model<ProductRecord> | undefined) ??
   model<ProductRecord>("Product", productSchema);

@@ -11,7 +11,7 @@ import { CategoryModel } from "../categories/category.model";
 import { ProductModel } from "../products/product.model";
 import { ProductRepository } from "../products/product.repository";
 import { adminProductListQuerySchema, createProductSchema, updateProductSchema } from "../products/product.dto";
-import { productSearchIndex } from "../products/productSearchIndex";
+import { websiteProductSearchIndex } from "../products/productSearchIndex";
 import { ProductVisibilityModel } from "../productVisibility/productVisibility.model";
 import { SubCategoryModel } from "../subCategories/subCategory.model";
 import { UserModel } from "../users/user.model";
@@ -20,8 +20,9 @@ import { WebsiteCatalogRepository } from "./catalog.repository";
 import { createWebsiteCatalogRoutes } from "./catalog.routes";
 
 const product = {
-  id: "prod_tmps_94", sku: "TMPS 94", name: "Termo Dijon", isHot: true,
-  featured: false, categoryIds: ["cat_bebidas"], subcategoryIds: [],
+  id: "prod_tmps_94", sku: "TMPS-94", name: "Termo Dijon-A", isHot: true,
+  publicSku: "ZV-123456789ABC", publicName: "Termo Senda", publicSlug: "termo-senda-zv-123456789abc",
+  featured: false, categoryIds: ["cat_bebidas"], subcategoryIds: [], description: "Termo Dijon-A · TMPS_94",
   availability: { status: "available", text: "Disponible" }, images: []
 };
 
@@ -75,6 +76,33 @@ test("hot filters validate true/false without turning the string false into true
   assert.equal(catalogQuerySchema.safeParse({ isHot: "1" }).success, false);
 });
 
+test("a broken catalog cover falls back to a full-size photo of the same product", async (context) => {
+  const images = [
+    {
+      mediaUrl: "https://www.promoopcion.com/cover-medium.webp",
+      originalUrl: "https://www.promoopcion.com/cover-original.webp",
+      thumbnailUrl: "https://www.promoopcion.com/cover-small.webp"
+    },
+    { originalUrl: "https://www.promoopcion.com/alternative.webp" }
+  ];
+  context.mock.method(ProductVisibilityModel, "distinct", async () => []);
+  context.mock.method(ProductModel, "findOne", () => ({ lean: async () => ({ images, variants: [] }) }));
+  const nativeFetch = globalThis.fetch;
+  const fetches: string[] = [];
+  context.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (!(input instanceof URL) || input.hostname !== "www.promoopcion.com") return nativeFetch(input, init);
+    fetches.push(input.pathname);
+    return input.pathname === "/alternative.webp"
+      ? new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp" } })
+      : new Response(null, { status: 404 });
+  });
+  const base = await listen(createApp(), context);
+  const response = await fetch(base + "/api/v2/images/" + product.publicSku + "/0");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/webp");
+  assert.deepEqual(fetches, ["/cover-medium.webp", "/cover-original.webp", "/alternative.webp"]);
+});
+
 test("editing only isHot does not inject defaults that clear categories or featured", () => {
   for (const isHot of [true, false]) {
     const parsed = updateProductSchema.parse({ body: { isHot }, params: { id: product.id }, query: {} });
@@ -99,7 +127,7 @@ test("editing only isHot does not inject defaults that clear categories or featu
 
 test("hot selection and visibility are applied before search pagination", async (context) => {
   context.mock.method(ProductVisibilityModel, "distinct", async () => ["HIDDEN"]);
-  context.mock.method(productSearchIndex, "search", async () => [
+  context.mock.method(websiteProductSearchIndex, "search", async () => [
     { product: { id: "hidden", subcategoryIds: [] } },
     { product: { id: "ordinary", subcategoryIds: [] } },
     { product: { id: "first-hot", subcategoryIds: [] } },
@@ -127,7 +155,10 @@ test("hot selection and visibility are applied before search pagination", async 
   assert.equal(reads, 2);
   assert.equal(result.pagination.total, 2);
   assert.equal(result.items.length, 1);
-  assert.equal(result.items[0].id, product.id);
+  assert.equal(result.items[0].id, product.publicSku);
+  assert.equal(result.items[0].sku, product.publicSku);
+  assert.equal(result.items[0].name, product.publicName);
+  assert.equal(result.items[0].slug, product.publicSlug);
 });
 
 test("legacy products without the flag are returned as non-hot in every v2 view", async (context) => {
@@ -145,17 +176,25 @@ test("legacy products without the flag are returned as non-hot in every v2 view"
     const result = await repository.products(catalogQuerySchema.parse({ isHot: false, view }));
     assert.equal(result.items[0].isHot, false);
   }
-  assert.equal((await repository.product(product.id))?.isHot, false);
+  const detail = await repository.product(product.id);
+  assert.equal(detail?.isHot, false);
+  assert.equal(detail?.id, product.publicSku);
+  assert.doesNotMatch(JSON.stringify(detail), /Dijon|TMPS.94|prod_tmps_94/);
 });
 
 test("the admin list can filter non-hot products including missing flags", async (context) => {
   context.mock.method(CategoryModel, "find", () => ({ lean: async () => [] }));
   context.mock.method(SubCategoryModel, "find", () => ({ lean: async () => [] }));
+  context.mock.method(ProductModel, "countDocuments", async (filter: Record<string, unknown>) => {
+    assert.deepEqual(filter, { isHot: { $ne: true } });
+    return 1;
+  });
   context.mock.method(ProductModel, "aggregate", (pipeline: Array<Record<string, unknown>>) => {
     assert.deepEqual(pipeline[0].$match, { isHot: { $ne: true } });
+    assert.ok(pipeline.findIndex((stage) => "$limit" in stage) < pipeline.findIndex((stage) => "$lookup" in stage));
     const projection = pipeline.find((stage) => stage.$project)?.$project as Record<string, unknown>;
     assert.ok(projection.isHot);
-    return { allowDiskUse: async () => [{ items: [{ ...product, isHot: false, isVisible: true }], total: [{ value: 1 }] }] };
+    return { allowDiskUse: async () => [{ ...product, isHot: false, isVisible: true }] };
   });
   const result = await new ProductRepository().findAdminCatalog(adminProductListQuerySchema.parse({ isHot: false }));
   assert.equal(result.items[0].isHot, false);
