@@ -14,6 +14,7 @@ export type LeadProductItem = {
   quantity: number;
   technique?: string;
   requiresArtwork?: boolean;
+  websiteArtworkPending?: boolean;
   variantId?: string;
   variant?: string;
   imageUrl?: string;

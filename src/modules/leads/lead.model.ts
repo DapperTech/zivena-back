@@ -13,6 +13,7 @@ const leadProductSchema = new Schema(
     quantity: { type: Number, required: true, min: 1 },
     technique: { type: String, default: null, trim: true },
     requiresArtwork: Boolean,
+    websiteArtworkPending: Boolean,
     variantId: { type: String, trim: true },
     variant: { type: String, trim: true },
     imageUrl: { type: String, default: null, trim: true }

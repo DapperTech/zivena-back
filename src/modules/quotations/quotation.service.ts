@@ -90,6 +90,7 @@ const unpricedItems = (products: LeadEntity["products"], notes?: string | null):
     technique: item.technique ?? undefined,
     requiresArtwork: lineArtworkIntent(item, notes),
     metadata: {
+      ...(item.websiteArtworkPending && { websiteArtworkPending: true }),
       ...((item.variant || item.variantLabel) && { variant: item.variant || item.variantLabel }),
       ...(item.publicName && { publicName: item.publicName }),
       ...(item.publicSku && { publicSku: item.publicSku }),
@@ -239,7 +240,12 @@ export class QuotationService {
         const previous = current.products.filter(line => line.sku === item.sku.trim().toUpperCase() &&
           (line.metadata?.variantId ?? line.metadata?.variant) === variant);
         const known = previous.find(line => line.requiresArtwork === true) ?? previous[0];
-        return { ...item, requiresArtwork: known?.requiresArtwork };
+        return {
+          ...item, requiresArtwork: known?.requiresArtwork,
+          ...(known?.metadata?.websiteArtworkPending === true && !item.technique?.trim() && {
+            metadata: { ...item.metadata, websiteArtworkPending: true }
+          })
+        };
       });
       const totals = calculateTotals(
         updatedLines ?? current.products,

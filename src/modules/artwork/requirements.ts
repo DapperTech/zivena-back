@@ -1,6 +1,6 @@
 import type { OrderArtwork, Proof } from "./artwork.types";
 
-type ArtLine = { requiresArtwork?: boolean | null; technique?: string | null };
+type ArtLine = { requiresArtwork?: boolean | null; technique?: string | null; websiteArtworkPending?: boolean; metadata?: Record<string, unknown> };
 export type ArtworkOrder = { products: ArtLine[]; notes?: string | null; artwork: OrderArtwork };
 
 const plainTechniques = new Set([
@@ -28,6 +28,8 @@ export function notesRequestArtwork(notes?: string | null) {
 export function lineArtworkIntent(line: ArtLine, notes?: string | null): boolean | undefined {
   if (typeof line.requiresArtwork === "boolean") return line.requiresArtwork;
   if (line.technique?.trim()) return techniqueNeedsArtwork(line.technique);
+  // A legacy catalog suggestion is not a choice made by the customer. Wait for a line-level decision.
+  if (line.websiteArtworkPending || line.metadata?.websiteArtworkPending === true) return undefined;
   if (notesRequestArtwork(notes)) return true;
   if (notes && /\bsin (?:logo(?:tipo)?|personalizaci[oó]n|impresi[oó]n|marcaje|imprimir)\b/i.test(notes)) return false;
   return undefined;

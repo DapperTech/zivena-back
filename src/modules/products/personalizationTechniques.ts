@@ -2,7 +2,7 @@ import { techniqueNeedsArtwork } from "../artwork/requirements";
 import { publicProductText } from "./publicProductText";
 import type { ProductAttribute } from "./product.types";
 
-type TechniqueSource = {
+export type TechniqueSource = {
   name: string;
   sku: string;
   publicName?: string;
@@ -15,6 +15,13 @@ export const techniqueKey = (value: string) =>
 
 const attributeName = /^tecnicas?(?: de (?:impresion|personalizacion|marcado|marcaje))?$/;
 const unknown = /^(?:[-–—]+|ningun[oa]|no (?:disponible|especificad[oa])|sin (?:datos|informacion|especificar)|por (?:definir|confirmar))$/;
+
+// The old storefront copied the first matching public attribute into a cart line, even for a list.
+export function legacyCartTechnique(product: TechniqueSource): string | undefined {
+  const attribute = product.additionalAttributes?.find(({ name }) =>
+    /^t[eé]cnica(?: de (?:impresi[oó]n|personalizaci[oó]n|marcado))?$/i.test(publicProductText(name, product)));
+  return attribute && publicProductText(attribute.value, product).slice(0, 140).trim();
+}
 
 // Both suppliers publish alternatives in attributes. Keep method, finish and target component together.
 export function personalizationTechniques(product: TechniqueSource): string[] {
