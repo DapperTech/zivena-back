@@ -1,5 +1,7 @@
 import { InferSchemaType, Schema, model, models } from "mongoose";
 
+import { followUpSchema } from "../followUps/followUp.schema";
+
 const leadProductSchema = new Schema(
   {
     productId: { type: String, default: null },
@@ -60,6 +62,7 @@ const leadSchema = new Schema(
     deadline: { type: Date, default: null },
     message: { type: String, default: null },
     notes: { type: String, default: null },
+    followUps: { type: [followUpSchema], default: undefined, select: false },
     products: { type: [leadProductSchema], default: [] },
     assignedTo: { type: leadAssigneeSchema, default: null },
     archivedAt: Date,

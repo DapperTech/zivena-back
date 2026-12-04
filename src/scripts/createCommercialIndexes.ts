@@ -55,6 +55,12 @@ async function run(): Promise<void> {
     LeadModel.collection.createIndex({ websiteReceiptQueuedAt: 1, createdAt: 1 }, { name: "website_receipt_reconciliation",
       partialFilterExpression: { websiteSubmissionDigest: { $type: "string" } } }),
     ClientModel.collection.createIndex({ createdAt: -1 }, { name: "createdAt_-1" }),
+    LeadModel.collection.createIndex({ "followUps.status": 1, "assignedTo.uid": 1 }, {
+      name: "lead_follow_up_inbox", partialFilterExpression: { "followUps.status": { $exists: true } }
+    }),
+    ClientModel.collection.createIndex({ "followUps.status": 1, "followUps.assigneeUid": 1 }, {
+      name: "client_follow_up_inbox", partialFilterExpression: { "followUps.status": { $exists: true } }
+    }),
     CommercialNotificationModel.collection.createIndex({ status: 1, nextAttemptAt: 1 }, { name: "status_1_nextAttemptAt_1" })
   ]);
 }

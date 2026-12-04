@@ -15,7 +15,18 @@ import { seoRoutes } from "../modules/seo/seo.routes";
 import { subCategoryRoutes } from "../modules/subCategories/subCategory.routes";
 import { userRoutes } from "../modules/users/user.routes";
 
+import { artworkRoutes } from "../modules/artwork/artwork.routes";
+import { warehouseRoutes } from "../modules/warehouse/warehouse.routes";
+import { operationsRoutes } from "../modules/operations/operations.routes";
+import { financeRoutes } from "../modules/finance/finance.routes";
+import { followUpRoutes } from "../modules/followUps/followUp.routes";
+
 export const apiRoutes = Router();
+apiRoutes.use("/erp/operations", operationsRoutes);
+apiRoutes.use("/erp/warehouse", warehouseRoutes);
+apiRoutes.use("/artwork", artworkRoutes);
+apiRoutes.use("/finance", financeRoutes);
+apiRoutes.use("/follow-ups", followUpRoutes);
 
 apiRoutes.use(healthRoutes);
 apiRoutes.use("/auth", authRoutes);

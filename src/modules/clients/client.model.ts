@@ -1,5 +1,7 @@
 ﻿import { InferSchemaType, Schema, model, models } from "mongoose";
 
+import { followUpSchema } from "../followUps/followUp.schema";
+
 const addressSchema = new Schema(
   {
     street: { type: String, default: null },
@@ -24,6 +26,7 @@ const clientSchema = new Schema(
       index: true
     },
     company: { type: String, default: null, trim: true },
+    followUps: { type: [followUpSchema], default: undefined, select: false },
     email: {
       type: String,
       default: null,
