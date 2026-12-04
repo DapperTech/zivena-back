@@ -7,6 +7,7 @@ import {
   NotFoundAppError,
   ValidationAppError
 } from "../../shared/errors/AppError";
+import { lineArtworkIntent, notesRequestArtwork } from "../artwork/requirements";
 import type { ResolvedWebsiteLead } from "../leads/websiteProducts";
 import { ProductModel } from "../products/product.model";
 import { LeadRepository } from "../leads/lead.repository";
@@ -58,6 +59,7 @@ const calculateTotals = (
       name: item.name.trim(),
       imageUrl: item.imageUrl,
       technique: item.technique,
+      requiresArtwork: item.requiresArtwork ?? undefined,
       quantity: item.quantity,
       unitPrice,
       totalPrice: roundMoney(item.quantity * unitPrice),
@@ -79,13 +81,14 @@ const calculateTotals = (
   };
 };
 
-const unpricedItems = (products: LeadEntity["products"]): QuotationItemDto[] =>
+const unpricedItems = (products: LeadEntity["products"], notes?: string | null): QuotationItemDto[] =>
   products.map((item) => ({
     productId: item.productId ?? undefined,
     sku: item.sku,
     name: item.name,
     imageUrl: item.imageUrl ?? undefined,
     technique: item.technique ?? undefined,
+    requiresArtwork: lineArtworkIntent(item, notes),
     metadata: {
       ...((item.variant || item.variantLabel) && { variant: item.variant || item.variantLabel }),
       ...(item.publicName && { publicName: item.publicName }),
@@ -228,8 +231,18 @@ export class QuotationService {
     };
 
     if (products || taxRate !== undefined) {
+      // Older clients replace whole lines without sending the artwork field. Preserve
+      // the approved intent for the matching SKU/variant unless explicitly cleared.
+      const updatedLines = products?.map(item => {
+        if (item.requiresArtwork !== undefined) return item;
+        const variant = item.metadata?.variantId ?? item.metadata?.variant;
+        const previous = current.products.filter(line => line.sku === item.sku.trim().toUpperCase() &&
+          (line.metadata?.variantId ?? line.metadata?.variant) === variant);
+        const known = previous.find(line => line.requiresArtwork === true) ?? previous[0];
+        return { ...item, requiresArtwork: known?.requiresArtwork };
+      });
       const totals = calculateTotals(
-        products ?? current.products,
+        updatedLines ?? current.products,
         taxRate ?? current.taxRate
       );
       Object.assign(updatePayload, totals);
@@ -263,7 +276,15 @@ export class QuotationService {
       });
     }
 
-    const totals = calculateTotals(await this.capturePublicProductNames(current.products), current.taxRate);
+    const lines = current.products.map(item => ({ ...item, requiresArtwork: lineArtworkIntent(item, current.notes) }));
+    if (current.source === "website" && lines.some(line => line.requiresArtwork === undefined)) {
+      const pending = lines.flatMap((line, i) => line.requiresArtwork === undefined ? [i + 1] : []);
+      throw new ValidationAppError("Define si se requiere personalización en las partidas " + pending.join(", ") + " antes de emitir.");
+    }
+    if (lines.every(line => line.requiresArtwork === false) && notesRequestArtwork(current.notes)) {
+      throw new ValidationAppError("Las notas solicitan personalización y todas las partidas están marcadas sin logo. Revisa las partidas o aclara las notas antes de emitir.");
+    }
+    const totals = calculateTotals(await this.capturePublicProductNames(lines), current.taxRate);
     const generatedAt = new Date();
     const revision = snapshot({ ...current, ...totals }, generatedAt, user.uid);
     checkHistorySize(current, revision);
@@ -344,7 +365,7 @@ export class QuotationService {
         email: lead.email ?? undefined,
         phone: lead.phone ?? undefined
       },
-      ...calculateTotals(unpricedItems(lead.products ?? []), 16),
+      ...calculateTotals(unpricedItems(lead.products ?? [], lead.message ?? lead.notes), 16),
       status: "draft",
       currency: "MXN",
       expiresAt: daysFromNow(15),
@@ -363,7 +384,7 @@ export class QuotationService {
     lead: LeadEntity,
     payload: ResolvedWebsiteLead
   ): Promise<QuotationEntity> {
-    const totals = calculateTotals(unpricedItems(payload.products), 16);
+    const totals = calculateTotals(unpricedItems(payload.products, payload.message), 16);
 
     return this.repository.createForLead({
       leadId: lead.id,

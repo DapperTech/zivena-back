@@ -41,7 +41,7 @@ export interface FinanceRecord {
   partyId: string | null;
   purchaseIds?: string[];
   appliedAdvances?: number;
-  items?: { sku: string; name: string; quantity: number; unit: number; total: number }[];
+  items?: { sku: string; name: string; quantity: number; unit: number; total: number; unitBasis?: "net" | "gross" }[];
   sourceId?: string;
   orderId?: string;
   sourceFolio?: string;

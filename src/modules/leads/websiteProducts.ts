@@ -38,7 +38,8 @@ export async function resolveWebsiteProducts(items: WebsiteItem[]): Promise<Reso
     const technique = product.additionalAttributes?.find(({ name }) => /^t[eé]cnica(?: de (?:impresi[oó]n|personalizaci[oó]n|marcado))?$/i.test(name.trim()))?.value.trim().slice(0, 140);
     return {
       productId: product.id, sku: product.sku, name: product.name, publicSku: product.publicSku, publicName: product.publicName,
-      quantity: item.quantity, technique: item.technique ?? technique, imageUrl: product.images[0]?.originalUrl,
+      quantity: item.quantity, requiresArtwork: item.requiresArtwork,
+      technique: item.requiresArtwork === false ? undefined : (item.technique ?? (item.requiresArtwork ? technique : undefined)), imageUrl: product.images[0]?.originalUrl,
       ...(variant && variant.label ? { variant: variant.label, variantLabel: variant.label, variantId: variant.id } : {})
     };
   });

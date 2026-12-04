@@ -1,3 +1,4 @@
+import { lineArtworkIntent } from "../artwork/requirements";
 import { QuotationModel } from "./quotation.model";
 import { QuotationEntity } from "./quotation.types";
 
@@ -46,6 +47,7 @@ const mapToEntity = (document: QuotationRecord): QuotationEntity => ({
     name: item.name,
     imageUrl: item.imageUrl ?? undefined,
     technique: item.technique ?? undefined,
+    requiresArtwork: lineArtworkIntent(item, document.notes),
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     totalPrice: item.totalPrice,

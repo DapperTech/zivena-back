@@ -6,6 +6,7 @@ import type { QuotationItem } from "../quotations/quotation.types";
 import { OrderModel as LegacyOrder } from "../orders/order.model";
 import { QuotationRepository } from "../quotations/quotation.repository";
 import { approvedIssue, lineQuantities } from "./operations.rules";
+import { artworkRequirements, lineArtworkIntent } from "../artwork/requirements";
 import { orderObjectId, orders, orderScope } from "./operations.store";
 import type { Order, OperationEvent } from "./operations.types";
 
@@ -31,20 +32,26 @@ export function visibleItems(products: QuotationItem[], user: AuthUser) {
 
 export function presentOrder(order: Order, user: AuthUser) {
   const { _id, artwork, purchases, events, ...data } = order;
+  const artLines = artworkRequirements(order);
   const admin = user.roles?.includes("admin");
   return {
     ...data,
     id: String(_id),
-    products: visibleItems(order.products, user),
+    products: visibleItems(order.products, user).map((item, index) => ({ ...item, requiresArtwork: artLines[index].required })),
     lines: lineQuantities(order),
     purchases: admin ? purchases : [],
     events: admin ? events : events.filter((entry) => entry.kind !== "purchase"),
-    artwork: { version: artwork.version, approvedVersion: artwork.approvedVersion }
+    artwork: {
+      version: artwork.version,
+      approvedVersion: artLines.some(line => line.required) && artLines.every(line => !line.required || line.approved)
+        ? artwork.version : null,
+      pendingLines: artLines.flatMap((line, index) => line.required && !line.approved ? [index] : [])
+    }
   };
 }
 
-export async function getOrder(id: string, user: AuthUser, includeProofs = false) {
-  const projection = includeProofs ? { "artwork.portal": 0 } : { "artwork.proofs": 0, "artwork.portal": 0 };
+export async function getOrder(id: string, user: AuthUser) {
+  const projection = { "artwork.portal": 0 as const };
   const found = await orders().findOne({ _id: orderObjectId(id), ...orderScope(user) }, { projection });
   if (!found) throw new NotFoundAppError("Pedido no encontrado.");
   return found;
@@ -77,7 +84,7 @@ export async function confirmOrder(id: string, revision: number, dueOn: string |
     leadId: quotation.leadId ?? null,
     contact: document.contact,
     address: document.address,
-    products: document.products,
+    products: document.products.map(item => ({ ...item, requiresArtwork: lineArtworkIntent(item, document.notes) })),
     currency: document.currency,
     taxRate: document.taxRate,
     subtotal: document.subtotal,
@@ -135,7 +142,7 @@ export async function updateOrder(
   const saved = await orders().findOneAndUpdate(
     { _id: order._id, ...orderScope(user), version, status: order.status, ...extraFilter },
     { $set: { ...changes, updatedAt: entry.at }, $push: { events: entry }, $inc: { version: 1 } },
-    { returnDocument: "after", projection: { "artwork.proofs": 0 } }
+    { returnDocument: "after", projection: { "artwork.portal": 0 } }
   );
   if (!saved) throw new ConflictAppError("El pedido cambió. Actualiza la ficha antes de continuar.");
   return presentOrder(saved, user);

@@ -50,7 +50,7 @@ test("el cliente sólo recibe identidad pública, la versión vigente y sus obse
     }
   };
   const customer = artworkView(order, true);
-  assert.deepEqual(customer.products[0], { name: "Termo Zivena", sku: "ZV-01", technique: undefined });
+  assert.deepEqual(customer.products[0], { name: "Termo Zivena", sku: "ZV-01", technique: undefined, requiresArtwork: true });
   assert.equal(customer.proofs.length, 1);
   assert.equal(customer.proofs[0].name, "Mockup-partida-1-v2.png");
   assert.equal(customer.proofs[0].decision?.note, undefined);
@@ -62,7 +62,7 @@ test("el cliente sólo recibe identidad pública, la versión vigente y sus obse
   assert.equal(artworkView(order, true).proofs[0].decision?.note, approve.note);
 });
 test("la aprobación de una partida no libera las demás y reemplazar su mockup reabre la revisión", () => {
-  const techniques = ["Serigrafía", "Bordado", "Sin impresión"];
+  const techniques = { products: ["Serigrafía", "Bordado", "Sin impresión"].map(technique => ({ technique })) };
   let art: OrderArtwork = { version: 1, proofs: [file("a", 0, 1), file("b", 1, 1)], approvedVersion: null };
   art = nextArtwork(decideProof(art, "a", approve), techniques);
   assert.equal(art.approvedVersion, null);
@@ -77,9 +77,34 @@ test("la aprobación de una partida no libera las demás y reemplazar su mockup 
 });
 test("la decisión se conserva por archivo y las propuestas opcionales también se revisan", () => {
   let art: OrderArtwork = { version: 0, proofs: [file("sin", 0, 1)], approvedVersion: null };
-  art = nextArtwork(decideProof(art, "sin", approve), ["N/A"]);
+  art = nextArtwork(decideProof(art, "sin", approve), { products: [{ technique: "N/A" }] });
   assert.equal(art.approvedVersion, art.version);
   assert.equal(art.proofs[0].decision?.name, "Cliente");
+});
+test("una aprobación interna anterior puede confirmarse en el portal; ventas no puede sustituir al cliente", () => {
+  const internal = { ...approve, by: "ventas" };
+  const art = { version: 3, approvedVersion: 3, proofs: [{ ...file("v1", 0, 1), decision: internal }] };
+  const order = { products: [{ requiresArtwork: true }] };
+  assert.equal(nextArtwork(art, order).approvedVersion, null);
+  assert.throws(() => decideProof(art, "v1", internal), /cliente/);
+  const confirmed = nextArtwork(decideProof(art, "v1", approve), order);
+  assert.equal(confirmed.approvedVersion, confirmed.version);
+  assert.deepEqual(confirmed.proofs[0].priorStaffApproval, internal);
+});
+test("un nuevo logo reabre las partidas indeterminadas y una aprobación no se traslada al logo nuevo", () => {
+  const stamp = new Date();
+  const two = { products: [{}, {}] };
+  const approvedProof = { ...file("p", 0, 1), logoCountAtUpload: 1, decision: approve };
+  let art: OrderArtwork = { version: 4, approvedVersion: 4, proofs: [approvedProof], logos: [{ ...file("l", 0, 1), at: stamp }] };
+  assert.equal(nextArtwork(art, two).approvedVersion, null);
+  const single = { products: [{ requiresArtwork: true }, { requiresArtwork: false }] };
+  assert.ok(nextArtwork(art, single).approvedVersion);
+  art = { ...art, logos: [...art.logos!, file("otro-logo", 0, 2)] };
+  assert.equal(nextArtwork(art, single).approvedVersion, null);
+  assert.throws(() => decideProof(art, "p", approve), /logo nuevo/);
+  art.proofs.push({ ...file("v2", 0, 2), logoCountAtUpload: 2 });
+  const valid = nextArtwork(decideProof(art, "v2", approve), single);
+  assert.equal(valid.approvedVersion, valid.version);
 });
 test("los archivos aceptados se identifican por firma y los PDF se reservan a logos", () => {
   assert.equal(fileType(Buffer.from("%PDF-1.7"), false), "application/pdf");

@@ -8,6 +8,7 @@ import { QuotationService } from "../quotations/quotation.service";
 import { WebsiteLeadSubmissionDto } from "./websiteLead.dto";
 import { queueLeadNotices, scheduleLeadNotices } from "./commercial-notifications";
 import { resolveWebsiteProducts } from "./websiteProducts";
+import { lineArtworkIntent } from "../artwork/requirements";
 
 const isAdmin = (user: AuthUser): boolean => user.roles?.includes("admin") ?? false;
 const digest = (data: string): string => createHash("sha256").update(data).digest("hex");
@@ -82,7 +83,11 @@ export class LeadService {
     if (existing) {
       return this.completeWebsiteQuotation(existing, { ...payload, products: existing.products }, true);
     }
-    const resolved = { ...payload, products: await this.resolveProducts(payload.products) };
+    const products = (await this.resolveProducts(payload.products)).map(item => {
+      const required = lineArtworkIntent(item, payload.message);
+      return required === undefined ? item : { ...item, requiresArtwork: required };
+    });
+    const resolved = { ...payload, products };
     const lead = await this.repository.createWebsite(resolved, submission);
     return this.completeWebsiteQuotation(lead, { ...resolved, products: lead.products }, Boolean(submission));
   }

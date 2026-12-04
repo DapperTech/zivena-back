@@ -1,4 +1,5 @@
 import type { Types } from "mongoose";
+import type { PurchasePricing } from "./purchase-pricing";
 import type { OrderArtwork } from "../artwork/artwork.types";
 import type { QuotationEntity } from "../quotations/quotation.types";
 
@@ -13,6 +14,7 @@ export interface Purchase {
   quantity: number;
   received: number;
   unitCost: number;
+  pricing?: PurchasePricing;
   currency: string;
   expectedOn: string;
   createdAt: Date;

@@ -42,6 +42,7 @@ const quotationItemSchema = new Schema(
     name: { type: String, required: true, trim: true },
     imageUrl: { type: String, default: null, trim: true },
     technique: { type: String, default: null, trim: true },
+    requiresArtwork: Boolean,
     quantity: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
     totalPrice: { type: Number, required: true, min: 0 },

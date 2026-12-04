@@ -8,7 +8,8 @@ import { requireRole } from "../../middlewares/requireRole";
 import { ConflictAppError, NotFoundAppError, ValidationAppError } from "../../shared/errors/AppError";
 import { sendSuccess } from "../../shared/http/response";
 import { orderObjectId, orders, orderScope } from "../operations/operations.store";
-import { artworkView, decideProof, fileType, latestProofs, maxFile, nextArtwork } from "./artwork.rules";
+import { artworkView, decideProof, fileType, maxFile, nextArtwork } from "./artwork.rules";
+import { artworkEditable, latestProofs } from "./requirements";
 import type { ArtFile, OrderArtwork, Proof } from "./artwork.types";
 
 const files = () => mongoose.connection.db!.collection<{ _id: string; data: Buffer }>("erp_art_files");
@@ -42,7 +43,7 @@ async function read(req: Request, portal: boolean) {
     const token = req.get("X-Art-Key") || "";
     if (
       !access ||
-      order?.status !== "confirmed" ||
+      !order || !artworkEditable(order) ||
       access.expires <= new Date() ||
       token.length !== 43 ||
       !timingSafeEqual(Buffer.from(access.digest, "hex"), Buffer.from(keyHash(token), "hex"))
@@ -55,20 +56,17 @@ async function read(req: Request, portal: boolean) {
 
 type ArtOrder = Awaited<ReturnType<typeof read>>;
 function revision(req: Request, order: ArtOrder) {
-  if (order.status !== "confirmed" || req.get("If-Match") !== String(order.artwork.version))
+  if (!artworkEditable(order) || req.get("If-Match") !== String(order.artwork.version))
     throw new ConflictAppError("El pedido cambió. Actualiza el expediente antes de continuar.");
 }
 
 async function save(order: ArtOrder, artwork: OrderArtwork, blob?: { _id: string; data: Buffer }, portal = false) {
-  const state = nextArtwork(
-    artwork,
-    order.products.map((p) => p.technique)
-  );
+  const state = nextArtwork(artwork, order);
   const update = async (session?: mongoose.mongo.ClientSession) => {
     const filter = {
       _id: order._id,
       ownerUid: order.ownerUid,
-      status: "confirmed" as const,
+      status: order.status,
       "artwork.version": order.artwork.version,
       ...(portal && {
         "artwork.portal.digest": order.artwork.portal!.digest,
@@ -181,6 +179,7 @@ async function addFile(req: Request, res: Response, portal: boolean, proof: bool
     const p: Proof = {
       ...file,
       line,
+      logoCountAtUpload: art.logos?.length ?? 0,
       revision: (latestProofs(art.proofs).get(line)?.revision || 0) + 1,
       ...(logoId && { logoId }),
       notes: field(fileHeader(req, "X-Art-Notes"), 500, "notas", false)

@@ -13,6 +13,7 @@ export type LeadProductItem = {
   variantLabel?: string;
   quantity: number;
   technique?: string;
+  requiresArtwork?: boolean;
   variantId?: string;
   variant?: string;
   imageUrl?: string;

@@ -21,6 +21,7 @@ const productSchema = z.strictObject({
   name: z.string().trim().min(2).max(240),
   quantity: z.number().int().min(1).max(10_000_000),
   technique: z.string().trim().max(140).optional(),
+  requiresArtwork: z.boolean().optional(),
   variantId: z.string().trim().min(1).max(120).optional(),
   variant: z.string().trim().min(1).max(120).optional(),
   imageUrl: z.string().trim().url().refine((value) => /^https?:\/\//i.test(value), "Use an HTTP(S) image URL").optional()

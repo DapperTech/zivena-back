@@ -44,6 +44,7 @@ const quotationItemSchema = z.object({
   name: z.string().trim().min(2).max(240),
   imageUrl: z.string().trim().url().optional(),
   technique: optionalText(140),
+  requiresArtwork: z.boolean().nullable().optional(),
   quantity: z.number().int().min(1).max(10_000_000),
   unitPrice: z.number().finite().nonnegative().max(100_000_000),
   metadata: metadataSchema.optional()

@@ -1,4 +1,5 @@
 import type { QuotationEntity } from "../quotations/quotation.types";
+import { artworkRequirements, pendingCustomerApproval } from "../artwork/requirements";
 import { ConflictAppError, ValidationAppError } from "../../shared/errors/AppError";
 import { stages, type Order, type Purchase, type Quality, type Stage } from "./operations.types";
 
@@ -53,26 +54,6 @@ export function checkReceipt(
     throw new ConflictAppError("La recepción supera la cantidad pendiente.");
 }
 
-export function requiresArtwork(technique?: string) {
-  const normalized = technique
-    ?.trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-  return Boolean(
-    normalized &&
-    ![
-      "sin impresion",
-      "sin personalizacion",
-      "sin imprimir",
-      "sin marcaje",
-      "sin tecnica",
-      "sin logo",
-      "no aplica",
-      "n/a"
-    ].includes(normalized)
-  );
-}
 
 export function checkStage(order: Order, next: Stage) {
   if (stages.indexOf(next) !== stages.indexOf(order.status) + 1)
@@ -81,15 +62,14 @@ export function checkStage(order: Order, next: Stage) {
   if (lineQuantities(order).some((line) => line.outstanding !== 0)) {
     throw new ConflictAppError("Falta recibir mercancía antes de iniciar la producción.");
   }
-  if (order.products.some((item) => requiresArtwork(item.technique)) || order.artwork.proofs?.length) {
-    if (order.artwork.version <= 0 || order.artwork.approvedVersion !== order.artwork.version) {
-      throw new ConflictAppError("Falta aprobar el mockup vigente de todas las partidas personalizadas.");
-    }
+  if (pendingCustomerApproval(order)) {
+    throw new ConflictAppError("Falta la aprobación del cliente sobre el mockup vigente de cada partida personalizada.");
   }
 }
 
 export function checkQuality(order: Order, quality: Pick<Quality, "items" | "note" | "result">) {
   const seen = new Set<number>();
+  const art = artworkRequirements(order);
   if (quality.result === "fail" && !quality.note) throw new ValidationAppError("Describe la causa del rechazo.");
   for (const test of quality.items) {
     const product = order.products[test.lineIndex];
@@ -101,9 +81,7 @@ export function checkQuality(order: Order, quality: Pick<Quality, "items" | "not
       (test.inspected !== product.quantity ||
         test.color !== "ok" ||
         test.print === "issue" ||
-        ((requiresArtwork(product.technique) ||
-          order.artwork.proofs?.some((proof) => proof.line === test.lineIndex)) &&
-          test.print !== "ok"))
+        (art[test.lineIndex].required && test.print !== "ok"))
     ) {
       throw new ConflictAppError(
         "La liberación requiere revisar todas las piezas y aprobar el color y la impresión."

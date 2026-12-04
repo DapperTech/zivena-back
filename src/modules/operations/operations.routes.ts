@@ -19,6 +19,7 @@ import {
   assignmentBody
 } from "./operations.dto";
 import { UserModel } from "../users/user.model";
+import { pricePurchase } from "./purchase-pricing";
 import { checkPurchase, checkQuality, checkReceipt, checkStage } from "./operations.rules";
 import type { Incident } from "./operations.types";
 import { approvedList, inventoryList, operationsSummary, orderList, supplierList } from "./operations.queries";
@@ -106,11 +107,7 @@ operationsRoutes.post("/orders/:id/followups", async (req, res) => {
 });
 operationsRoutes.post("/orders/:id/stage", admin, async (req, res) => {
   const input = parse(stageBody, req.body);
-  const order = await getOrder(
-    String(req.params.id),
-    req.user!,
-    input.status === "production" || input.status === "ready"
-  );
+  const order = await getOrder(String(req.params.id), req.user!);
   checkStage(order, input.status);
   if (input.status === "ready") {
     checkQuality(order, input.quality);
@@ -131,7 +128,8 @@ operationsRoutes.post("/orders/:id/stage", admin, async (req, res) => {
           status: passed ? "ready" : "production",
           inspections: [...(order.inspections ?? []), inspection]
         },
-        entry
+        entry,
+        { "artwork.version": order.artwork.version }
       )
     );
     return;
@@ -204,6 +202,7 @@ operationsRoutes.post("/orders/:id/purchases", admin, async (req, res) => {
     lineIndex: input.lineIndex,
     quantity: input.quantity,
     unitCost: input.unitCost,
+    ...(input.pricing && { pricing: pricePurchase(input.quantity, input.unitCost, input.pricing) }),
     currency: input.currency,
     received: 0,
     expectedOn: input.expectedOn,

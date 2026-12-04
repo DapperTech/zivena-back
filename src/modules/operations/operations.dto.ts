@@ -27,6 +27,10 @@ export const purchaseBody = z
     supplierId: id,
     quantity,
     unitCost: z.number().min(0).max(10000000).multipleOf(0.01),
+    pricing: z.strictObject({
+      basis: z.enum(["net", "gross"]),
+      taxRate: z.number().min(0).max(100).multipleOf(0.01)
+    }).optional(),
     currency: z.string().regex(/^[A-Z]{3}$/),
     expectedOn: day
   })

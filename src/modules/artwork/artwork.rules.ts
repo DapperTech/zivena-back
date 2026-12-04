@@ -1,7 +1,7 @@
-import { ConflictAppError, ValidationAppError } from "../../shared/errors/AppError";
+import { ConflictAppError, ForbiddenAppError, ValidationAppError } from "../../shared/errors/AppError";
 import type { ArtFile, OrderArtwork, Proof } from "./artwork.types";
 import type { Order } from "../operations/operations.types";
-import { requiresArtwork } from "../operations/operations.rules";
+import { approvedArtworkVersion, artworkEditable, artworkRequirements, latestProofs, needsNewMockup, type ArtworkOrder } from "./requirements";
 
 export const maxFile = 5 * 1024 * 1024;
 
@@ -14,44 +14,44 @@ export function fileType(data: Buffer, proof: boolean): string {
   throw new ValidationAppError(proof ? "El mockup debe ser PNG o JPG." : "El logo debe ser PNG, JPG o PDF.");
 }
 
-export function latestProofs(proofs: Proof[]): Map<number, Proof> {
-  return new Map(proofs.map((proof) => [proof.line, proof]));
-}
-
-export function nextArtwork(current: OrderArtwork, techniques: (string | undefined)[]): OrderArtwork {
-  const latest = latestProofs(current.proofs);
-  const version = current.version + 1;
-  const required = techniques.map((technique, line) => requiresArtwork(technique) || latest.has(line));
-  const approved =
-    required.some(Boolean) &&
-    required.every((needed, line) => !needed || latest.get(line)?.decision?.status === "approved");
-  return { ...current, version, approvedVersion: approved ? version : null };
+export function nextArtwork(current: OrderArtwork, order: Pick<ArtworkOrder, "products" | "notes">): OrderArtwork {
+  const artwork = { ...current, version: current.version + 1 };
+  return { ...artwork, approvedVersion: approvedArtworkVersion({ ...order, artwork }) };
 }
 
 export function decideProof(art: OrderArtwork, id: string, decision: NonNullable<Proof["decision"]>) {
   const proof = art.proofs.find((file) => file.id === id);
-  if (!proof || latestProofs(art.proofs).get(proof.line)?.id !== id || proof.decision)
+  if (decision.status === "approved" && decision.by !== "client-link")
+    throw new ForbiddenAppError("El cliente debe aprobar el mockup desde su enlace de revisión.");
+  if (proof && needsNewMockup(proof, art))
+    throw new ConflictAppError("Se recibió un logo nuevo. Publica un mockup actualizado antes de solicitar la aprobación.");
+  const priorStaffApproval = proof?.decision?.status === "approved" && proof.decision.by !== "client-link"
+    ? proof.decision : undefined;
+  if (!proof || latestProofs(art.proofs).get(proof.line)?.id !== id ||
+      (proof.decision && !(priorStaffApproval && decision.by === "client-link")))
     throw new ConflictAppError("Solo se puede decidir una vez sobre la versión vigente de la partida.");
-  return { ...art, proofs: art.proofs.map((file) => (file.id === id ? { ...file, decision } : file)) };
+  return { ...art, proofs: art.proofs.map(file => file.id === id ? { ...file, priorStaffApproval, decision } : file) };
 }
 
 export function artworkView(
-  order: Pick<Order, "_id" | "folio" | "status" | "products" | "artwork">,
+order: Pick<Order, "_id" | "folio" | "status" | "products" | "artwork" | "notes">,
   portal: boolean
 ) {
-  const { proofs, logos = [], version, approvedVersion } = order.artwork;
+  const { proofs, logos = [], version } = order.artwork;
+  const requirements = artworkRequirements(order);
   const safeFile = ({ id, name, mime, at, bytes }: ArtFile) => ({ id, name, mime, at, bytes });
   return {
     id: order._id.toString(),
     folio: order.folio,
-    editable: order.status === "confirmed",
+    editable: artworkEditable(order),
     version,
-    approvedVersion,
-    products: order.products.map(({ sku, name, technique, imageUrl, metadata }) => {
-      if (!portal) return { sku, name, technique, imageUrl };
+    approvedVersion: approvedArtworkVersion(order),
+    products: order.products.map(({ sku, name, technique, imageUrl, metadata }, line) => {
+      const requiresArtwork = requirements[line].required;
+      if (!portal) return { sku, name, technique, imageUrl, requiresArtwork };
       const publicSku = typeof metadata?.publicSku === "string" ? metadata.publicSku.trim() : "";
       const publicName = typeof metadata?.publicName === "string" ? metadata.publicName.trim() : "";
-      return { sku: publicSku, name: publicName || name, technique };
+      return { sku: publicSku, name: publicName || name, technique, requiresArtwork };
     }),
     logos: logos.map(safeFile),
     proofs: (portal ? [...latestProofs(proofs).values()] : proofs).map((p) => ({
@@ -62,10 +62,12 @@ export function artworkView(
       line: p.line,
       revision: p.revision,
       logoId: p.logoId,
+      needsReplacement: needsNewMockup(p, order.artwork),
       notes: p.notes,
-      ...(p.decision && {
+      ...(p.decision && (!portal || p.decision.status !== "approved" || p.decision.by === "client-link") && {
         decision: {
           status: p.decision.status,
+          ...(p.decision.status === "approved" && { customerApproved: p.decision.by === "client-link" }),
           name: p.decision.name,
           at: p.decision.at,
           ...((!portal || p.decision.by === "client-link") && { note: p.decision.note })

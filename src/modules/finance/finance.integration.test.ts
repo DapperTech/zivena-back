@@ -47,7 +47,8 @@ test(
             supplierName: "Proveedor de prueba",
             lineIndex: 0,
             quantity: 2,
-            unitCost: 23.2,
+            unitCost: 20,
+            pricing: { basis: "net", taxRate: 16, grossCents: 4640, netCents: 4000, taxCents: 640 },
             currency: "MXN",
             received: 2
           },
@@ -118,7 +119,14 @@ test(
       const source = (await store.sources({ type: "purchase", search: "", page: 1 })).items.find(
         (item) => item.id === pid
       )!;
-      assert.equal((await store.purchaseLines(orderId, pid)).length, 2);
+      const bookable = await store.purchaseLines(orderId, pid);
+      assert.equal(bookable.length, 2);
+      assert.equal(source.gross, 46.4);
+      assert.equal(source.tax, 6.4);
+      assert.equal(bookable.find(p => p.id === pid)?.gross, 4640);
+      assert.equal(bookable.find(p => p.id === secondId)?.tax, null);
+      await assert.rejects(store.purchase({ requestId: randomUUID(), orderId, purchaseId: pid, issuedOn: "2026-01-01",
+        dueOn: "2026-01-10", reference: "IVA incorrecto", tax: 0 }, "admin"), /IVA debe coincidir/);
       assert.equal(source.id, pid);
       assert.match(source.label, /T-01/);
       const buy = await store.purchase(

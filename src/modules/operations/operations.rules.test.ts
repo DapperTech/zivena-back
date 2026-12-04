@@ -6,9 +6,10 @@ import {
   checkPurchase,
   checkReceipt,
   checkStage,
-  lineQuantities,
-  requiresArtwork
+  lineQuantities
 } from "./operations.rules";
+import { artworkEditable, lineArtworkIntent, techniqueNeedsArtwork } from "../artwork/requirements";
+import type { Proof } from "../artwork/artwork.types";
 import { presentOrder } from "./operations.service";
 import type { Order, Purchase } from "./operations.types";
 
@@ -75,20 +76,32 @@ test("producción requiere piezas completas y la versión aprobada de cada prueb
   assert.throws(() => checkStage(order, "production"), /mercancía/);
   const full = { ...order, purchases: [{ ...order.purchases[0], received: 5 } as Purchase] };
   assert.throws(() => checkStage(full, "production"), /mockup/);
-  assert.doesNotThrow(() =>
-    checkStage({ ...full, artwork: { ...full.artwork, approvedVersion: 2 } }, "production")
-  );
+  const approved = { id: "p", line: 0, revision: 1, decision: { status: "approved", by: "client-link" } } as Proof;
+  assert.throws(() => checkStage({ ...full, artwork: { ...full.artwork, approvedVersion: 2 } }, "production"), /aprobación/);
+  assert.doesNotThrow(() => checkStage({ ...full, artwork: { ...full.artwork, proofs: [approved], approvedVersion: 2 } }, "production"));
   assert.throws(() => checkStage(full, "delivered"), /transición/);
   const blank = { ...full, products: full.products.map((p) => ({ ...p, technique: "Sin impresión" })) };
   assert.doesNotThrow(() => checkStage(blank, "production"));
   assert.throws(
-    () => checkStage({ ...blank, artwork: { ...blank.artwork, proofs: [{} as never] } }, "production"),
+    () => checkStage({ ...blank, artwork: { ...blank.artwork, proofs: [{ line: 0, revision: 1 } as Proof] } }, "production"),
     /mockup/
   );
-  assert.equal(requiresArtwork(" Grabado láser "), true);
-  assert.equal(requiresArtwork("SIN PERSONALIZACIÓN"), false);
+  assert.equal(techniqueNeedsArtwork(" Grabado láser "), true);
+  assert.equal(techniqueNeedsArtwork("SIN PERSONALIZACIÓN"), false);
 });
 
+test("la nota web histórica exige arte; los pedidos antiguos en producción se pueden regularizar", () => {
+  const line = { ...order.products[0], technique: undefined };
+  const oldOrder = { ...order, products: [line], notes: "Logotipo a una tinta", purchases: [{ ...order.purchases[0], received: 5 }] };
+  assert.throws(() => checkStage(oldOrder, "production"), /aprobación/);
+  assert.ok(artworkEditable({ ...oldOrder, status: "production" }));
+  assert.throws(() => checkStage({ ...oldOrder, status: "production" }, "ready"), /aprobación/);
+  assert.doesNotThrow(() => checkStage({ ...oldOrder, products: [{ ...line, requiresArtwork: false }] }, "production"));
+  assert.equal(lineArtworkIntent(line, "Entregar sin logo ni bordado"), false);
+  assert.equal(lineArtworkIntent(line, "Tazas sin logo, termos con grabado"), true);
+  const logoOnly = { ...oldOrder, notes: "", artwork: { ...oldOrder.artwork, logos: [{} as never] } };
+  assert.throws(() => checkStage(logoOnly, "production"), /aprobación/);
+});
 test("ventas recibe variantes comerciales sin historial de proveedores, costos ni claves del portal", () => {
   const data = presentOrder(
     { ...order, artwork: { ...order.artwork, portal: { digest: "secret", expires: new Date() } } },
@@ -96,6 +109,6 @@ test("ventas recibe variantes comerciales sin historial de proveedores, costos n
   );
   assert.deepEqual(data.products[0].metadata, { variant: "Azul" });
   assert.deepEqual(data.purchases, []);
-  assert.deepEqual(data.artwork, { version: 2, approvedVersion: 1 });
+  assert.deepEqual(data.artwork, { version: 2, approvedVersion: null, pendingLines: [0] });
   assert.equal(presentOrder(order, { uid: "admin", roles: ["admin"] }).products[0].metadata.unitCost, 10);
 });

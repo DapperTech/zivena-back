@@ -30,6 +30,7 @@ export type QuotationItem = {
   name: string;
   imageUrl?: string;
   technique?: string;
+  requiresArtwork?: boolean;
   quantity: number;
   unitPrice: number;
   totalPrice: number;

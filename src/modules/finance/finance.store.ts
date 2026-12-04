@@ -187,7 +187,8 @@ export async function purchaseLines(orderId: string, purchaseId: string) {
       id: p.id,
       label: order.products[p.lineIndex].sku + " · " + order.products[p.lineIndex].name,
       quantity: p.quantity,
-      gross: cents(p.quantity * p.unitCost),
+      gross: p.pricing?.grossCents ?? cents(p.quantity * p.unitCost),
+      tax: p.pricing?.taxCents ?? null,
       currency: p.currency
     }));
 }
@@ -209,12 +210,18 @@ export async function purchase(input: PurchaseInput, actor: string) {
       name: order.products[p.lineIndex].name,
       quantity: p.quantity,
       unit: cents(p.unitCost),
-      total: cents(p.quantity * p.unitCost)
+      total: p.pricing?.grossCents ?? cents(p.quantity * p.unitCost),
+      unitBasis: p.pricing?.basis ?? "gross"
     }));
     const gross = items.reduce((sum, item) => sum + item.total, 0),
       tax = cents(input.tax);
     if (!gross || !Number.isSafeInteger(gross) || tax > gross)
       throw new ValidationAppError("Revisa el total y el impuesto incluido de la compra.");
+    const knownTax = lines.reduce((sum, p) => sum + (p.pricing?.taxCents ?? 0), 0);
+    const legacyGross = lines.reduce((sum, p, i) => sum + (p.pricing ? 0 : items[i].total), 0);
+    if (tax < knownTax || tax > knownTax + legacyGross)
+      throw new ValidationAppError("El IVA debe coincidir con el desglose registrado en las partidas de compra.");
+
     const record: FinanceRecord = {
       ...header(
         "purchase",
@@ -487,8 +494,13 @@ export async function sources(input: SourceQuery) {
           ]
         },
         currency: isPurchase ? "$purchases.currency" : "$currency",
-        gross: isPurchase ? { $multiply: ["$purchases.quantity", "$purchases.unitCost"] } : "$total",
-        tax: isPurchase ? { $literal: 0 } : "$tax"
+        gross: isPurchase ? {
+          $ifNull: [
+            { $divide: ["$purchases.pricing.grossCents", 100] },
+            { $multiply: ["$purchases.quantity", "$purchases.unitCost"] }
+          ]
+        } : "$total",
+        tax: isPurchase ? { $divide: ["$purchases.pricing.taxCents", 100] } : "$tax"
       }
     }
   );

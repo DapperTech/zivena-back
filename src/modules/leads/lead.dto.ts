@@ -14,6 +14,7 @@ const leadProductSchema = z.object({
   name: z.string().trim().min(2).max(240),
   quantity: z.number().int().min(1),
   technique: z.string().trim().max(140).optional(),
+  requiresArtwork: z.boolean().optional(),
   variantId: z.string().trim().min(1).max(120).optional(),
   variant: z.string().trim().min(1).max(120).optional(),
   imageUrl: z.string().url().optional()
