@@ -1,7 +1,7 @@
 import { ValidationAppError } from "../../shared/errors/AppError";
 import { ProductModel } from "../products/product.model";
 import { publicSkuPattern, publicVariantId } from "../products/publicIdentity";
-import { publicProductText } from "../products/publicProductText";
+import { catalogVariantLabel } from "../products/quotationOptions";
 import { legacyCartTechnique, personalizationTechniques, techniqueKey, type TechniqueSource } from "../products/personalizationTechniques";
 import { techniqueNeedsArtwork } from "../artwork/requirements";
 import { ProductVisibilityModel } from "../productVisibility/productVisibility.model";
@@ -49,7 +49,7 @@ export async function resolveWebsiteProducts(items: WebsiteItem[]): Promise<Reso
     const product = matches[0];
     const variantOptions = (product.variants ?? []).map(variant => ({
       id: publicVariantId(product._id, variant.magentoProductId),
-      label: (variant.options ?? []).map(option => publicProductText(option.value, product)).filter(Boolean).join(" / ")
+      label: catalogVariantLabel(product, variant.options)
     }));
     const legacyLabel = item.name.match(/\(([^()]+)\)$/)?.[1];
     const variant = item.variantId ? variantOptions.find(option => option.id === item.variantId)

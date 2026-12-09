@@ -39,6 +39,10 @@ export class ProductController extends BaseController {
     this.ok(res, product);
   });
 
+  quotationOptions = this.execute(async (req, res) => {
+    this.ok(res, await this.productService.getQuotationOptions(String(req.params.id)));
+  });
+
   getAdminById = this.execute(async (req, res) => {
     const product = await this.productService.getAdminProductById(String(req.params.id));
     this.ok(res, product);

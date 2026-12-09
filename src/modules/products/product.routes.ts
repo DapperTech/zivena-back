@@ -35,6 +35,7 @@ productRoutes.get(
   productController.getAdminById
 );
 productRoutes.get("/slug/:slug", validate(productBySlugSchema), productController.getBySlug);
+productRoutes.get("/:id/quotation-options", validate(productByIdSchema), productController.quotationOptions);
 productRoutes.get("/:id", validate(productByIdSchema), productController.getById);
 
 productRoutes.use(requireRole("admin"));

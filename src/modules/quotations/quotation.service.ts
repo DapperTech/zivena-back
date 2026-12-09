@@ -1,6 +1,7 @@
 import { AuthUser } from "../../shared/auth/types";
 import { mongo } from "mongoose";
 import { ClientRepository } from "../clients/client.repository";
+import { resolveQuotationSelections } from "./quotationSelections";
 import {
   ConflictAppError,
   ForbiddenAppError,
@@ -162,7 +163,7 @@ export class QuotationService {
 
   async create(payload: CreateQuotationDto, user: AuthUser): Promise<QuotationEntity> {
     if (payload.clientId) await this.assertActiveClient(payload.clientId);
-    const totals = calculateTotals(payload.products, payload.taxRate);
+    const totals = calculateTotals(await resolveQuotationSelections(payload.products), payload.taxRate);
     const assignedTo = isAdmin(user)
       ? (payload.assignedTo ?? assigneeFromUser(user))
       : assigneeFromUser(user);
@@ -234,7 +235,8 @@ export class QuotationService {
     if (products || taxRate !== undefined) {
       // Older clients replace whole lines without sending the artwork field. Preserve
       // the approved intent for the matching SKU/variant unless explicitly cleared.
-      const updatedLines = products?.map(item => {
+      const resolved = products && await resolveQuotationSelections(products);
+      const updatedLines = resolved?.map(item => {
         if (item.requiresArtwork !== undefined) return item;
         const variant = item.metadata?.variantId ?? item.metadata?.variant;
         const previous = current.products.filter(line => line.sku === item.sku.trim().toUpperCase() &&
@@ -280,6 +282,13 @@ export class QuotationService {
       throw new ValidationAppError("Every product needs a price before generating", {
         skus: missingPrices
       });
+    }
+
+    const incompleteVariants = current.products.flatMap((line, i) =>
+      line.metadata?.pendingColor && !line.metadata.variantId ? [i + 1] : []
+    );
+    if (incompleteVariants.length) {
+      throw new ValidationAppError("Completa la variante de las partidas " + incompleteVariants.join(", ") + " antes de emitir.");
     }
 
     const lines = current.products.map(item => ({ ...item, requiresArtwork: lineArtworkIntent(item, current.notes) }));

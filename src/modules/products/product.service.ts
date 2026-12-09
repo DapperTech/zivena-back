@@ -7,6 +7,8 @@ import {
   UpdateProductDto
 } from "./product.dto";
 import { ProductRepository } from "./product.repository";
+import { ProductModel } from "./product.model";
+import { quotationOptions, quotationOptionsProjection } from "./quotationOptions";
 import {
   AdminCatalogPage,
   CatalogPage,
@@ -17,6 +19,12 @@ import {
 
 export class ProductService {
   constructor(private readonly productRepository: ProductRepository) {}
+
+  async getQuotationOptions(id: string) {
+    const product = await ProductModel.findOne({ id }, quotationOptionsProjection).lean();
+    if (!product) throw new NotFoundAppError("Product not found");
+    return quotationOptions(product);
+  }
 
   async listProducts(query: ProductListQuery): Promise<CatalogPage> {
     return this.productRepository.findCatalog(query);
