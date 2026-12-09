@@ -49,6 +49,7 @@ async function run(): Promise<void> {
     QuotationModel.collection.createIndex({ leadId: 1 }, { name: "leadId_1", unique: true, partialFilterExpression: { leadId: { $type: "objectId" } } }),
     QuotationModel.collection.createIndex({ clientId: 1, updatedAt: -1 }, { name: "clientId_1_updatedAt_-1" }),
     QuotationModel.collection.createIndex({ "assignedTo.uid": 1, updatedAt: -1 }, { name: "assignedTo.uid_1_updatedAt_-1" }),
+    QuotationModel.collection.createIndex({ "publication.token": 1 }, { name: "publication.token_1", unique: true, partialFilterExpression: { "publication.token": { $type: "string" } } }),
     LeadModel.collection.createIndex({ archivedAt: 1, lastActivityAt: -1 }, { name: "archivedAt_1_lastActivityAt_-1" }),
     LeadModel.collection.createIndex({ "assignedTo.uid": 1, archivedAt: 1, lastActivityAt: -1 }, { name: "assignedTo.uid_1_archivedAt_1_lastActivityAt_-1" }),
     LeadModel.collection.createIndex({ archivedAt: 1, assignedTo: 1, source: 1, createdAt: 1 }, { name: "website_inbox" }),

@@ -8,6 +8,7 @@ import { notFound } from "../middlewares/notFound";
 import { errorHandler } from "../middlewares/errorHandler";
 import { createLegacyProductRedirectRoutes, websiteCatalogRoutes } from "../modules/websiteCatalog/catalog.routes";
 import { websiteLeadRoutes } from "../modules/leads/websiteLead.routes";
+import { publicQuotationRoutes } from "../modules/quotations/quotation.routes";
 
 export const createApp = () => {
   const app = express();
@@ -34,6 +35,7 @@ export const createApp = () => {
 
   app.use("/api/v1", apiRoutes);
   app.use("/api/v2/leads", websiteLeadRoutes);
+  app.use("/api/v2/quotes", publicQuotationRoutes);
   app.use("/api/v2", websiteCatalogRoutes);
   app.use(createLegacyProductRedirectRoutes());
 

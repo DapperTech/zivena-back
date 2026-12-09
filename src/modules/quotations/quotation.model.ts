@@ -35,8 +35,46 @@ const quotationAssigneeSchema = new Schema(
   { _id: false }
 );
 
+// Internal cost data for supplier price integrations. Never exposed publicly.
+const quotationItemPricingSchema = new Schema(
+  {
+    unitCost: { type: Number, default: null, min: 0 },
+    source: { type: String, default: null, trim: true },
+    reference: { type: String, default: null, trim: true },
+    updatedAt: { type: Date, default: null }
+  },
+  { _id: false }
+);
+
+const quotationGroupSchema = new Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
+    description: { type: String, default: null, trim: true },
+    selection: { type: String, enum: ["single", "multiple"], default: "multiple" }
+  },
+  { _id: false }
+);
+
+const quotationPublicationSchema = new Schema(
+  {
+    token: { type: String, required: true },
+    enabled: { type: Boolean, default: true },
+    createdAt: { type: Date, required: true },
+    notifiedRevision: { type: Number, default: null },
+    notifiedAt: { type: Date, default: null },
+    firstViewedAt: { type: Date, default: null },
+    lastViewedAt: { type: Date, default: null },
+    viewCount: { type: Number, default: 0 },
+    lastSelectionAt: { type: Date, default: null }
+  },
+  { _id: false }
+);
+
 const quotationItemSchema = new Schema(
   {
+    lineId: { type: String, default: null, trim: true },
+    groupId: { type: String, default: null, trim: true },
     productId: { type: String, default: null, trim: true },
     sku: { type: String, required: true, trim: true, uppercase: true },
     name: { type: String, required: true, trim: true },
@@ -46,6 +84,7 @@ const quotationItemSchema = new Schema(
     quantity: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
     totalPrice: { type: Number, required: true, min: 0 },
+    pricing: { type: quotationItemPricingSchema, default: undefined },
     metadata: { type: Schema.Types.Mixed, default: {} }
   },
   { _id: false }
@@ -91,6 +130,16 @@ const quotationSchema = new Schema(
       required: true,
       default: []
     },
+    groups: {
+      type: [quotationGroupSchema],
+      default: []
+    },
+    showPrices: { type: Boolean, default: true },
+    publication: {
+      type: quotationPublicationSchema,
+      default: null
+    },
+    selections: { type: [Schema.Types.Mixed], default: [], select: false },
     address: {
       type: addressSchema,
       default: null
@@ -170,6 +219,7 @@ const quotationSchema = new Schema(
 
 quotationSchema.index({ status: 1, updatedAt: -1 });
 quotationSchema.index({ "assignedTo.uid": 1, updatedAt: -1 });
+quotationSchema.index({ "publication.token": 1 }, { unique: true, partialFilterExpression: { "publication.token": { $type: "string" } } });
 
 export type QuotationDocument = InferSchemaType<typeof quotationSchema> & {
   _id: { toString(): string };

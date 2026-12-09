@@ -38,7 +38,26 @@ const quotationAssigneeSchema = z.object({
   email: z.string().trim().email().optional()
 });
 
+const lineIdSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/);
+
+const quotationGroupSchema = z.object({
+  id: lineIdSchema,
+  title: z.string().trim().min(1).max(120),
+  description: optionalText(400).nullable(),
+  selection: z.enum(["single", "multiple"]).default("multiple")
+});
+
+const quotationItemPricingSchema = z.object({
+  unitCost: z.number().finite().nonnegative().max(100_000_000).nullable().optional(),
+  source: optionalText(120).nullable(),
+  reference: optionalText(500).nullable(),
+  updatedAt: optionalDate
+});
+
 const quotationItemSchema = z.object({
+  lineId: lineIdSchema.optional(),
+  groupId: lineIdSchema.nullable().optional(),
+  pricing: quotationItemPricingSchema.optional(),
   productId: optionalText(120),
   sku: z.string().trim().min(1).max(120),
   name: z.string().trim().min(2).max(240),
@@ -60,6 +79,8 @@ const editableQuotationSchema = z.object({
   contact: quotationContactSchema,
   products: z.array(quotationItemSchema).min(1).max(100),
   address: addressSchema.optional(),
+  groups: z.array(quotationGroupSchema).max(20),
+  showPrices: z.boolean(),
   status: z
     .enum(["draft", "generated", "sent", "approved", "rejected", "expired"]),
   taxRate: z.number().finite().min(0).max(100),
@@ -75,6 +96,8 @@ export const createQuotationSchema = z.object({
   body: editableQuotationSchema.extend({
     status: z.literal("draft").default("draft"),
     taxRate: editableQuotationSchema.shape.taxRate.default(16),
+    groups: editableQuotationSchema.shape.groups.default([]),
+    showPrices: editableQuotationSchema.shape.showPrices.default(true),
     currency: editableQuotationSchema.shape.currency.default("MXN"),
     metadata: metadataSchema
   }),
@@ -101,11 +124,47 @@ export const quotationByIdSchema = z.object({
 });
 
 export const generateQuotationSchema = z.object({
-  body: z.object({ expectedVersion: versionSchema }),
+  body: z.object({ expectedVersion: versionSchema, showPrices: z.boolean().optional() }),
   params: idParamsSchema,
+  query: emptyQuerySchema
+});
+
+export const quotationPublicLinkSchema = z.object({
+  body: z.object({ expectedVersion: versionSchema, enabled: z.boolean().default(true), regenerate: z.boolean().default(false) }),
+  params: idParamsSchema,
+  query: emptyQuerySchema
+});
+
+export const notifyQuotationSchema = z.object({
+  body: z.object({ expectedVersion: versionSchema, message: optionalText(600) }),
+  params: idParamsSchema,
+  query: emptyQuerySchema
+});
+
+const publicTokenParamsSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/) });
+
+export const publicQuotationSchema = z.object({
+  body: emptyBodySchema,
+  params: publicTokenParamsSchema,
+  query: emptyQuerySchema
+});
+
+export const publicSelectionSchema = z.object({
+  body: z.object({
+    revision: z.number().int().positive(),
+    items: z.array(z.object({
+      lineId: lineIdSchema,
+      quantity: z.number().int().min(1).max(10_000_000).optional()
+    })).min(1).max(100),
+    comment: optionalText(2000),
+    contactName: optionalText(160)
+  }),
+  params: publicTokenParamsSchema,
   query: emptyQuerySchema
 });
 
 export type CreateQuotationDto = z.infer<typeof createQuotationSchema>["body"];
 export type UpdateQuotationDto = z.infer<typeof updateQuotationSchema>["body"];
 export type QuotationItemDto = z.infer<typeof quotationItemSchema>;
+export type QuotationGroupDto = z.infer<typeof quotationGroupSchema>;
+export type PublicSelectionDto = z.infer<typeof publicSelectionSchema>["body"];

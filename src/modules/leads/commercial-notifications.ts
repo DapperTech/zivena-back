@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Schema, model } from "mongoose";
 import { env } from "../../config/env";
 
-type NoticeKind = "team" | "customer";
+type NoticeKind = "team" | "customer" | "quote_update" | "quote_selection";
 type NoticeInput = { leadId: string; reference: string; customerEmail?: string; requestType: "contact" | "quotation" };
 const isReady = () => env.nodeEnv === "production" && Boolean(env.brevoApiKey);
 const MAX_ATTEMPTS = 4;
@@ -10,9 +10,12 @@ const DEDUP_RETRY_WINDOW_MS = 25 * 60_000;
 
 const noticeSchema = new Schema({
   _id: String,
-  kind: { type: String, enum: ["team", "customer"], required: true },
+  kind: { type: String, enum: ["team", "customer", "quote_update", "quote_selection"], required: true },
   reference: { type: String, required: true },
   requestType: { type: String, enum: ["contact", "quotation"], required: true },
+  // Quotation notices carry their own copy; lead notices build it at delivery.
+  subject: String,
+  textContent: String,
   recipient: { type: String },
   key: { type: String, required: true },
   status: { type: String, enum: ["pending", "sending", "accepted", "failed"], required: true },
@@ -49,22 +52,49 @@ export async function queueLeadNotices(input: NoticeInput): Promise<void> {
   ]);
 }
 
+/** Queues a one-off quotation email. The id makes repeated requests idempotent. */
+export async function queueQuotationNotice(input: {
+  id: string; kind: Extract<NoticeKind, "quote_update" | "quote_selection">;
+  reference: string; recipient: string; subject: string; textContent: string;
+}): Promise<boolean> {
+  const now = new Date();
+  try {
+    const result = await CommercialNotificationModel.updateOne(
+      { _id: input.id },
+      { $setOnInsert: {
+        kind: input.kind, reference: input.reference, requestType: "quotation", recipient: input.recipient,
+        subject: input.subject, textContent: input.textContent,
+        key: randomUUID(), status: "pending", nextAttemptAt: now, attempts: 0, createdAt: now, updatedAt: now
+      } },
+      { upsert: true, timestamps: false }
+    );
+    scheduleLeadNotices();
+    return result.upsertedCount > 0;
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    return false;
+  }
+}
+
 export class BrevoDeliveryError extends Error {
   constructor(readonly code: string, readonly retryable: boolean, readonly retryAfterMs = 0) { super(code); }
 }
 
 export async function deliverLeadNotice(
-  notice: { kind: string; reference: string; requestType: string; recipient?: string | null; key: string },
+  notice: {
+    kind: string; reference: string; requestType: string; recipient?: string | null; key: string;
+    subject?: string | null; textContent?: string | null;
+  },
   config: { apiKey: string; sender: string; name: string; team: string },
   send: typeof fetch = fetch
 ): Promise<{ messageId?: string }> {
   const recipient = notice.kind === "team" ? config.team : notice.recipient;
   if (!recipient) throw new BrevoDeliveryError("missing_recipient", false);
   const request = notice.requestType === "quotation" ? "solicitud de cotización" : "mensaje";
-  const subject = notice.kind === "team" ? "Nueva solicitud web " + notice.reference : "Recibimos tu solicitud " + notice.reference;
-  const textContent = notice.kind === "team"
+  const subject = notice.subject || (notice.kind === "team" ? "Nueva solicitud web " + notice.reference : "Recibimos tu solicitud " + notice.reference);
+  const textContent = notice.textContent || (notice.kind === "team"
     ? "Hay un nuevo " + request + " en la bandeja web de Zivena. Referencia " + notice.reference + "."
-    : "Recibimos tu " + request + ". El equipo de Zivena revisará los datos. Tu referencia es " + notice.reference + ".";
+    : "Recibimos tu " + request + ". El equipo de Zivena revisará los datos. Tu referencia es " + notice.reference + ".");
   let response: Response;
   try {
     response = await send("https://api.brevo.com/v3/smtp/email", {
@@ -76,7 +106,7 @@ export async function deliverLeadNotice(
         subject,
         textContent,
         headers: { idempotencyKey: notice.key },
-        tags: ["zivena-leads", notice.kind]
+        tags: [notice.kind.startsWith("quote_") ? "zivena-quotes" : "zivena-leads", notice.kind]
       }),
       signal: AbortSignal.timeout(15_000)
     });
@@ -139,7 +169,7 @@ export async function drainLeadNotices(): Promise<number> {
     }
     await CommercialNotificationModel.updateOne(filter, {
       $set: { status: "accepted", acceptedAt: new Date(), ...(result.messageId && { messageId: result.messageId }) },
-      $unset: { leaseToken: 1, failure: 1, recipient: 1 }
+      $unset: { leaseToken: 1, failure: 1, recipient: 1, textContent: 1 }
     });
     processed++;
   }

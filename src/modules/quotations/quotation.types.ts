@@ -24,7 +24,45 @@ export type QuotationAssignee = {
   email?: string;
 };
 
+export type QuotationItemPricing = {
+  unitCost?: number | null;
+  source?: string | null;
+  reference?: string | null;
+  updatedAt?: Date | null;
+};
+
+export type QuotationGroup = {
+  id: string;
+  title: string;
+  description?: string;
+  selection: "single" | "multiple";
+};
+
+export type QuotationPublication = {
+  token: string;
+  enabled: boolean;
+  createdAt: Date;
+  notifiedRevision?: number;
+  notifiedAt?: Date;
+  firstViewedAt?: Date;
+  lastViewedAt?: Date;
+  viewCount: number;
+  lastSelectionAt?: Date;
+};
+
+export type QuotationSelection = {
+  id: string;
+  revision: number;
+  submittedAt: Date;
+  items: Array<{ lineId: string; quantity?: number }>;
+  comment?: string;
+  contactName?: string;
+};
+
 export type QuotationItem = {
+  lineId?: string;
+  groupId?: string;
+  pricing?: QuotationItemPricing;
   productId?: string;
   sku: string;
   name: string;
@@ -46,6 +84,10 @@ export type QuotationEntity = {
   contact: QuotationContact;
   products: QuotationItem[];
   address?: Address;
+  groups: QuotationGroup[];
+  showPrices: boolean;
+  publication?: QuotationPublication;
+  selections: QuotationSelection[];
   status: QuotationStatus;
   subtotal: number;
   taxRate: number;
@@ -72,7 +114,8 @@ export type QuotationRevision = {
   generatedBy?: string;
   document: Pick<QuotationEntity,
     "folio" | "clientId" | "contact" | "products" | "address" | "subtotal" |
-    "taxRate" | "tax" | "total" | "currency" | "expiresAt" | "notes" | "terms">;
+    "taxRate" | "tax" | "total" | "currency" | "expiresAt" | "notes" | "terms"> &
+    Partial<Pick<QuotationEntity, "groups" | "showPrices">>;
 };
 
 export type QuotationEvent = {

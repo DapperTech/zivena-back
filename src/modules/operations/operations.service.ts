@@ -74,6 +74,9 @@ export async function confirmOrder(id: string, revision: number, dueOn: string |
   }
   if (revision !== approvedRevision)
     throw new ConflictAppError("Cambió la revisión aprobada. Actualiza la cotización.");
+  if (document.products.some(item => item.groupId)) {
+    throw new ConflictAppError("La revisión aprobada todavía tiene opciones de kit. Conviértelas en partidas y emite una revisión antes de confirmar el pedido.");
+  }
   const now = new Date();
   const order: Order = {
     _id: orderObjectId(id),
