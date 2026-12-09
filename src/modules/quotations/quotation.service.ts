@@ -1,4 +1,5 @@
 import { AuthUser } from "../../shared/auth/types";
+import { randomBytes } from "node:crypto";
 import { mongo } from "mongoose";
 import { ClientRepository } from "../clients/client.repository";
 import { resolveQuotationSelections } from "./quotationSelections";
@@ -15,6 +16,7 @@ import { LeadRepository } from "../leads/lead.repository";
 import type { LeadEntity } from "../leads/lead.types";
 import {
   CreateQuotationDto,
+  QuotationGroupDto,
   QuotationItemDto,
   UpdateQuotationDto
 } from "./quotation.dto";
@@ -25,6 +27,7 @@ import {
 import {
   QuotationAssignee,
   QuotationEntity,
+  QuotationGroup,
   QuotationItem,
   QuotationRevision,
   QuotationStatus
@@ -48,13 +51,26 @@ const assigneeFromUser = (user: AuthUser): QuotationAssignee => ({
   email: user.email
 });
 
+const newLineId = (): string => randomBytes(6).toString("base64url");
+
+/** Lines inside a kit group are options for the customer and never add to the totals. */
 const calculateTotals = (
   products: Array<QuotationItemDto | QuotationItem>,
   taxRate: number
 ): Pick<QuotationWritePayload, "products" | "subtotal" | "taxRate" | "tax" | "total"> => {
+  const seen = new Set<string>();
   const normalizedProducts: QuotationItem[] = products.map((item) => {
     const unitPrice = roundMoney(item.unitPrice);
+    let lineId = item.lineId;
+    while (!lineId || seen.has(lineId)) lineId = newLineId();
+    seen.add(lineId);
+    const groupId = item.groupId ?? undefined;
+    const pricing = item.pricing && Object.values(item.pricing).some(value => value !== undefined && value !== null)
+      ? item.pricing : undefined;
     return {
+      lineId,
+      ...(groupId && { groupId }),
+      ...(pricing && { pricing }),
       productId: item.productId,
       sku: item.sku.trim().toUpperCase(),
       name: item.name.trim(),
@@ -68,7 +84,7 @@ const calculateTotals = (
     };
   });
   const subtotal = roundMoney(
-    normalizedProducts.reduce((sum, item) => sum + item.totalPrice, 0)
+    normalizedProducts.reduce((sum, item) => sum + (item.groupId ? 0 : item.totalPrice), 0)
   );
   const normalizedTaxRate = Math.min(Math.max(taxRate, 0), 100);
   const tax = roundMoney(subtotal * (normalizedTaxRate / 100));
@@ -101,6 +117,29 @@ const unpricedItems = (products: LeadEntity["products"], notes?: string | null):
     unitPrice: 0
   }));
 
+const normalizeGroup = (group: QuotationGroupDto): QuotationGroup => ({
+  id: group.id,
+  title: group.title,
+  selection: group.selection,
+  ...(group.description && { description: group.description })
+});
+
+const assertGroups = (groups: QuotationGroup[], products: QuotationItem[], issuing = false): void => {
+  const ids = new Set<string>();
+  for (const group of groups) {
+    if (ids.has(group.id)) throw new ValidationAppError("Hay dos grupos de kit con el mismo identificador.");
+    ids.add(group.id);
+  }
+  const orphan = products.findIndex(line => line.groupId && !ids.has(line.groupId));
+  if (orphan >= 0) throw new ValidationAppError(`Partida ${orphan + 1}: el grupo de kit ya no existe.`);
+  if (issuing) {
+    const empty = groups.filter(group => !products.some(line => line.groupId === group.id));
+    if (empty.length) {
+      throw new ValidationAppError("Agrega al menos una opción a los grupos: " + empty.map(group => group.title).join(", ") + ".");
+    }
+  }
+};
+
 const transitions: Record<QuotationStatus, QuotationStatus[]> = {
   draft: [],
   generated: ["sent", "approved", "rejected", "expired"],
@@ -127,7 +166,9 @@ const snapshot = (quotation: QuotationEntity, generatedAt: Date, generatedBy?: s
     currency: quotation.currency,
     expiresAt: quotation.expiresAt,
     notes: quotation.notes,
-    terms: quotation.terms
+    terms: quotation.terms,
+    groups: quotation.groups,
+    showPrices: quotation.showPrices
   }
 });
 
@@ -164,6 +205,7 @@ export class QuotationService {
   async create(payload: CreateQuotationDto, user: AuthUser): Promise<QuotationEntity> {
     if (payload.clientId) await this.assertActiveClient(payload.clientId);
     const totals = calculateTotals(await resolveQuotationSelections(payload.products), payload.taxRate);
+    assertGroups(payload.groups.map(normalizeGroup), totals.products);
     const assignedTo = isAdmin(user)
       ? (payload.assignedTo ?? assigneeFromUser(user))
       : assigneeFromUser(user);
@@ -173,6 +215,8 @@ export class QuotationService {
       source: "manual",
       contact: payload.contact,
       ...totals,
+      groups: payload.groups.map(normalizeGroup),
+      showPrices: payload.showPrices,
       address: payload.address,
       status: "draft",
       currency: payload.currency.toUpperCase(),
@@ -214,6 +258,7 @@ export class QuotationService {
       assignedTo,
       status,
       currency,
+      groups,
       ...editableFields
     } = payload;
     const statusChanged = status !== undefined && status !== current.status;
@@ -221,13 +266,14 @@ export class QuotationService {
       throw new ConflictAppError("Invalid quotation status transition");
     }
     if (current.status !== "draft" &&
-      (products || taxRate !== undefined || currency || metadata || Object.keys(editableFields).length)) {
+      (products || groups || taxRate !== undefined || currency || metadata || Object.keys(editableFields).length)) {
       throw new ConflictAppError("Create a new revision before editing an issued quotation");
     }
     const updatePayload: Partial<QuotationWritePayload> = {
       ...editableFields,
       ...(currency ? { currency: currency.toUpperCase() } : {}),
       ...(statusChanged ? { status } : {}),
+      ...(groups ? { groups: groups.map(normalizeGroup) } : {}),
       ...(metadata ? { metadata: { ...current.metadata, ...metadata } } : {}),
       ...(assignedTo && isAdmin(user) ? { assignedTo } : {})
     };
@@ -255,6 +301,9 @@ export class QuotationService {
       );
       Object.assign(updatePayload, totals);
     }
+    if (groups || products) {
+      assertGroups(updatePayload.groups ?? current.groups, updatePayload.products ?? current.products);
+    }
 
     if (!Object.keys(updatePayload).length) return current;
     const quotation = await this.repository.updateById(current, updatePayload, {
@@ -265,7 +314,7 @@ export class QuotationService {
     return quotation;
   }
 
-  async generate(id: string, user: AuthUser, expectedVersion: number): Promise<QuotationEntity> {
+  async generate(id: string, user: AuthUser, expectedVersion: number, showPricesOverride?: boolean): Promise<QuotationEntity> {
     const current = await this.findOrThrow(id);
     this.assertCanAccess(current, user);
     checkVersion(current, expectedVersion);
@@ -275,9 +324,12 @@ export class QuotationService {
       throw new ValidationAppError("Add at least one product before generating");
     }
 
-    const missingPrices = current.products
+    assertGroups(current.groups, current.products, true);
+    const showPrices = showPricesOverride ?? current.showPrices;
+    // A proposal without prices lets the customer review options before pricing is ready.
+    const missingPrices = showPrices ? current.products
       .filter((item) => item.unitPrice <= 0)
-      .map((item) => item.sku);
+      .map((item) => item.sku) : [];
     if (missingPrices.length) {
       throw new ValidationAppError("Every product needs a price before generating", {
         skus: missingPrices
@@ -285,7 +337,7 @@ export class QuotationService {
     }
 
     const incompleteVariants = current.products.flatMap((line, i) =>
-      line.metadata?.pendingColor && !line.metadata.variantId ? [i + 1] : []
+      !line.groupId && line.metadata?.pendingColor && !line.metadata.variantId ? [i + 1] : []
     );
     if (incompleteVariants.length) {
       throw new ValidationAppError("Completa la variante de las partidas " + incompleteVariants.join(", ") + " antes de emitir.");
@@ -301,10 +353,11 @@ export class QuotationService {
     }
     const totals = calculateTotals(await this.capturePublicProductNames(lines), current.taxRate);
     const generatedAt = new Date();
-    const revision = snapshot({ ...current, ...totals }, generatedAt, user.uid);
+    const revision = snapshot({ ...current, ...totals, showPrices }, generatedAt, user.uid);
     checkHistorySize(current, revision);
     const quotation = await this.repository.updateById(current, {
       ...totals,
+      showPrices,
       status: "generated",
       generatedAt
     }, {

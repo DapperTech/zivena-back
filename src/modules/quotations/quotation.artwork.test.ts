@@ -9,7 +9,7 @@ const user = { uid: "admin", roles: ["admin"] };
 test("el borrador web admite intención pendiente; emitir exige aclarar partidas y notas contradictorias", async () => {
   let current: QuotationEntity = {
     id: "quote", folio: "ZIV-TEST", source: "website", contact: { name: "Cliente" },
-    products: [plain], version: 0, revision: 1, revisions: [], events: [], status: "draft",
+    products: [plain], groups: [], showPrices: true, selections: [], version: 0, revision: 1, revisions: [], events: [], status: "draft",
     subtotal: 40, total: 40, currency: "MXN", tax: 0, taxRate: 0, metadata: {},
     createdAt: new Date(), updatedAt: new Date()
   };

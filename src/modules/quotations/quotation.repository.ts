@@ -4,8 +4,12 @@ import { QuotationEntity } from "./quotation.types";
 
 export type QuotationWritePayload = Omit<
   QuotationEntity,
-  "id" | "folio" | "clientId" | "createdAt" | "updatedAt" | "generatedAt" | "version" | "revision" | "revisions" | "events" | "expiresAt" | "notes" | "terms"
+  "id" | "folio" | "clientId" | "createdAt" | "updatedAt" | "generatedAt" | "version" | "revision" | "revisions" | "events" | "expiresAt" | "notes" | "terms" |
+  "groups" | "showPrices" | "publication" | "selections"
 > & {
+  groups?: QuotationEntity["groups"];
+  showPrices?: boolean;
+  publication?: QuotationEntity["publication"] | null;
   clientId?: string | null;
   generatedAt?: Date | null;
   expiresAt?: Date | null;
@@ -21,8 +25,12 @@ const versionFilter = (version: number) =>
 
 type QuotationRecord = Omit<
   QuotationEntity,
-  "id" | "clientId" | "leadId" | "generatedAt"
+  "id" | "clientId" | "leadId" | "generatedAt" | "groups" | "showPrices" | "publication" | "selections"
 > & {
+  groups?: QuotationEntity["groups"] | null;
+  showPrices?: boolean | null;
+  publication?: QuotationEntity["publication"] | null;
+  selections?: QuotationEntity["selections"] | null;
   _id: { toString(): string };
   clientId?: { toString(): string } | null;
   leadId?: { toString(): string } | null;
@@ -42,6 +50,9 @@ const mapToEntity = (document: QuotationRecord): QuotationEntity => ({
     phone: document.contact.phone ?? undefined
   },
   products: document.products.map((item) => ({
+    ...(item.lineId && { lineId: item.lineId }),
+    ...(item.groupId && { groupId: item.groupId }),
+    ...(item.pricing && { pricing: item.pricing }),
     productId: item.productId ?? undefined,
     sku: item.sku,
     name: item.name,
@@ -54,6 +65,13 @@ const mapToEntity = (document: QuotationRecord): QuotationEntity => ({
     metadata: item.metadata ?? {}
   })),
   address: document.address ?? undefined,
+  groups: (document.groups ?? []).map(group => ({
+    id: group.id, title: group.title, selection: group.selection ?? "multiple",
+    ...(group.description && { description: group.description })
+  })),
+  showPrices: document.showPrices ?? true,
+  publication: document.publication ?? undefined,
+  selections: document.selections ?? [],
   status: document.status,
   subtotal: document.subtotal,
   taxRate: document.taxRate,
@@ -110,7 +128,7 @@ export class QuotationRepository {
   }
 
   async findById(id: string): Promise<QuotationEntity | null> {
-    const document = await QuotationModel.findById(id).select("+revisions +events").lean();
+    const document = await QuotationModel.findById(id).select("+revisions +events +selections").lean();
     return document ? mapToEntity(document as unknown as QuotationRecord) : null;
   }
 
@@ -156,8 +174,37 @@ export class QuotationRepository {
       { $set: payload, $inc: { version: 1 }, ...(Object.keys(append).length && { $push: append }) }, {
       returnDocument: "after",
       runValidators: true
-    }).select("+revisions +events").lean();
+    }).select("+revisions +events +selections").lean();
     return document ? mapToEntity(document as unknown as QuotationRecord) : null;
+  }
+
+  async findByPublicToken(token: string): Promise<QuotationEntity | null> {
+    const document = await QuotationModel.findOne({ "publication.token": token, "publication.enabled": true })
+      .select("+revisions +selections").lean();
+    return document ? mapToEntity(document as unknown as QuotationRecord) : null;
+  }
+
+  /** Public activity never bumps the editing version, so an open editor is not interrupted. */
+  async recordPublicView(id: string, at = new Date()): Promise<void> {
+    await QuotationModel.updateOne({ _id: id, "publication.enabled": true }, [{
+      $set: {
+        "publication.viewCount": { $add: [{ $ifNull: ["$publication.viewCount", 0] }, 1] },
+        "publication.lastViewedAt": at,
+        "publication.firstViewedAt": { $ifNull: ["$publication.firstViewedAt", at] }
+      }
+    }], { updatePipeline: true, timestamps: false });
+  }
+
+  async pushSelection(id: string, selection: QuotationEntity["selections"][number], limit: number): Promise<boolean> {
+    const result = await QuotationModel.updateOne(
+      { _id: id, "publication.enabled": true },
+      {
+        $push: { selections: { $each: [selection], $slice: -limit } },
+        $set: { "publication.lastSelectionAt": selection.submittedAt }
+      },
+      { timestamps: false }
+    );
+    return result.modifiedCount > 0;
   }
 
   async assignByLeadId(
