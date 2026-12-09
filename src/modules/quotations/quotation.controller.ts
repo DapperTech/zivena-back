@@ -39,6 +39,16 @@ export class QuotationController extends BaseController {
       : await this.service.list(req.user, clientId));
   });
 
+  pendingResponses = this.execute(async (req, res) => {
+    if (!req.user) throw new UnauthorizedAppError();
+    this.ok(res, await this.service.pendingResponses(req.user));
+  });
+
+  selectionSeen = this.execute(async (req, res) => {
+    if (!req.user) throw new UnauthorizedAppError();
+    this.ok(res, await this.service.markSelectionSeen(String(req.params.id), req.user));
+  });
+
   getById = this.execute(async (req, res) => {
     if (!req.user) throw new UnauthorizedAppError();
     this.ok(res, await this.service.getById(String(req.params.id), req.user));

@@ -25,3 +25,10 @@ Un pedido no puede confirmarse mientras la revisión aprobada tenga opciones de 
 La liga pública es `${PUBLIC_SITE_URL}/propuesta#<token>`. El token va en el hash para que no llegue a logs ni a `Referer`.
 
 Índice: `npm run migrate:commercial-indexes` crea `publication.token_1`.
+
+## Respuestas del cliente
+
+- `GET /api/v1/quotations/pending-responses` → `{ count, items: [{ id, folio, contactName, company?, lastSelectionAt }] }`: cotizaciones con una selección del cliente sin revisar (ventas solo ve las suyas).
+- `POST /api/v1/quotations/:id/selection-seen` marca la respuesta como vista (`publication.selectionSeenAt`) sin cambiar `version`.
+- El resumen de la lista trae `pendingResponse` y `lastSelectionAt`.
+- Índice nuevo `publication.lastSelectionAt_1` en `migrate:commercial-indexes`.

@@ -48,6 +48,7 @@ export type QuotationPublication = {
   lastViewedAt?: Date;
   viewCount: number;
   lastSelectionAt?: Date;
+  selectionSeenAt?: Date;
 };
 
 export type QuotationSelection = {

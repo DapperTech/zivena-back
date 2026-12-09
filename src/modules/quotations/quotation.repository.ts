@@ -92,6 +92,10 @@ const mapToEntity = (document: QuotationRecord): QuotationEntity => ({
   updatedAt: document.updatedAt
 });
 
+const pendingResponse = (publication?: { lastSelectionAt?: Date | null; selectionSeenAt?: Date | null } | null): boolean =>
+  Boolean(publication?.lastSelectionAt &&
+    (!publication.selectionSeenAt || new Date(publication.lastSelectionAt) > new Date(publication.selectionSeenAt)));
+
 const createFolio = (id: string, date = new Date()): string =>
   `ZIV-${date.getFullYear()}-${id.slice(-12).toUpperCase()}`;
 
@@ -110,7 +114,7 @@ export class QuotationRepository {
 
   async findSummaries(assignedUid?: string, clientId?: string) {
     const documents = await QuotationModel.find(listFilter(assignedUid, clientId))
-      .select("folio leadId source contact.name contact.company contact.email products.sku products.name status total currency updatedAt revision")
+      .select("folio leadId source contact.name contact.company contact.email products.sku products.name status total currency updatedAt revision publication.lastSelectionAt publication.selectionSeenAt")
       .sort({ updatedAt: -1, _id: 1 }).lean();
     return documents.map((quote) => ({
       id: String(quote._id),
@@ -123,8 +127,32 @@ export class QuotationRepository {
       total: quote.total,
       currency: quote.currency,
       updatedAt: quote.updatedAt,
-      revision: quote.revision ?? 1
+      revision: quote.revision ?? 1,
+      pendingResponse: pendingResponse(quote.publication),
+      ...(quote.publication?.lastSelectionAt && { lastSelectionAt: quote.publication.lastSelectionAt })
     }));
+  }
+
+  /** Quotations whose customer sent a selection that nobody has opened yet. */
+  async findPendingResponses(assignedUid?: string) {
+    const documents = await QuotationModel.find({
+      ...listFilter(assignedUid),
+      "publication.lastSelectionAt": { $type: "date" },
+      $expr: { $gt: ["$publication.lastSelectionAt", { $ifNull: ["$publication.selectionSeenAt", new Date(0)] }] }
+    }).select("folio contact.name contact.company publication.lastSelectionAt")
+      .sort({ "publication.lastSelectionAt": -1 }).limit(100).lean();
+    return documents.map(quote => ({
+      id: String(quote._id),
+      folio: quote.folio,
+      contactName: quote.contact.name,
+      ...(quote.contact.company && { company: quote.contact.company }),
+      lastSelectionAt: quote.publication!.lastSelectionAt as Date
+    }));
+  }
+
+  /** Reading a response never bumps the editing version. */
+  async markSelectionSeen(id: string, at = new Date()): Promise<void> {
+    await QuotationModel.updateOne({ _id: id, publication: { $ne: null } }, { $set: { "publication.selectionSeenAt": at } }, { timestamps: false });
   }
 
   async findById(id: string): Promise<QuotationEntity | null> {
