@@ -46,8 +46,12 @@ const fakeEnlaces = (options: { acceptLogin?: boolean } = {}) => {
         return json(recorded.printing);
       case "/WebService/productos":
         return json(recorded.stock);
-      case "/site/productosajax":
-        return json([{ id: "1103", value: "BOLIGRAFO PORTA CELULAR Y TOUCH", label: "BOLIGRAFO PORTA CELULAR Y TOUCH BL-088" }]);
+      case "/site/productosajax": {
+        const term = url.searchParams.get("term") ?? "";
+        if (/^HL[ -]?080$/i.test(term)) return json([{ id: "2040", value: "LIBRETA DUNYA", label: "LIBRETA DUNYA HL 080" }, { id: "9", value: "LIBRETA", label: "LIBRETA HL 0801" }]);
+        if (/^HL 9/i.test(term)) return json([{ id: "77", value: "LIBRETA PARECIDA", label: "LIBRETA PARECIDA HL 9999" }]);
+        return json(/BL-?088/i.test(term) ? [{ id: "1103", value: "BOLIGRAFO PORTA CELULAR Y TOUCH", label: "BOLIGRAFO PORTA CELULAR Y TOUCH BL-088" }] : []);
+      }
       default:
         return new Response("not found", { status: 404 });
     }
@@ -71,7 +75,11 @@ const service = (products: QuotationItem[], fake = fakeEnlaces(), credentials = 
     client,
     async ids => ids.map(id => id === "p1"
       ? { id, sku: "BL-088", url: "https://enlacespublicitarios.com.mx/productos/boligrafo-porta-celular-y-touch-1103.html" }
-      : { id, sku: "PO-1", url: "https://www.promoopcion.com/po-1.html" }),
+      : id === "p3"
+        ? { id, sku: "HL 080", url: "https://www.promoopcion.com/hl-080.html" }
+        : id === "p4"
+          ? { id, sku: "HL 9061", url: "https://www.promoopcion.com/hl-9061.html" }
+          : { id, sku: "PO-1", url: "https://www.promoopcion.com/po-1.html" }),
     () => new Date("2026-12-10T12:00:00Z")
   );
 };
@@ -173,4 +181,27 @@ test("prices another quantity when the seller tries one before changing the line
   assert.equal(priced.pricing?.quantity, 250);
   assert.ok(fake.calls.some(call => call.url.includes("cantidad=250")));
   assert.ok(fake.calls.some(call => call.body?.includes("cantidad=250")));
+});
+
+test("prices other suppliers' products through Enlaces when the exact SKU is there", async () => {
+  const fake = fakeEnlaces();
+  const result = await service([
+    line({ lineId: "a", productId: "p3", sku: "HL 080", technique: undefined, requiresArtwork: false }),
+    line({ lineId: "b", productId: "p4", sku: "HL 9061", technique: undefined, requiresArtwork: false })
+  ], fake).lookup("q1", {}, user);
+
+  assert.equal(result.lines[0].status, "priced");
+  assert.equal(result.lines[0].reference, "2040");
+  assert.match(result.lines[0].message ?? "", /Mismo SKU encontrado en Enlaces/);
+  // A loose single result is not trusted for another supplier's product.
+  assert.equal(result.lines[1].status, "unsupported");
+});
+
+test("compares SKUs ignoring spaces, hyphens and a trailing hyphen", async () => {
+  const fake = fakeEnlaces();
+  const client = new EnlacesClient({ user: "u", password: "p" }, fake.fetchImpl);
+  assert.equal(await client.findProductId("HL-080", { exactOnly: true }), "2040");
+  assert.equal(await client.findProductId("BL-088-", { exactOnly: true }), "1103");
+  assert.equal(await client.findProductId("HL 9061", { exactOnly: true }), null);
+  assert.equal(EnlacesClient.skuKey("851091-"), "851091");
 });
