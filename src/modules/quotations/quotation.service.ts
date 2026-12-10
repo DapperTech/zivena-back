@@ -196,6 +196,18 @@ export class QuotationService {
     return this.repository.findSummaries(isAdmin(user) ? undefined : user.uid, clientId);
   }
 
+  async pendingResponses(user: AuthUser) {
+    const items = await this.repository.findPendingResponses(isAdmin(user) ? undefined : user.uid);
+    return { count: items.length, items };
+  }
+
+  async markSelectionSeen(id: string, user: AuthUser): Promise<{ selectionSeenAt: Date }> {
+    await this.getById(id, user);
+    const selectionSeenAt = new Date();
+    await this.repository.markSelectionSeen(id, selectionSeenAt);
+    return { selectionSeenAt };
+  }
+
   async getById(id: string, user: AuthUser): Promise<QuotationEntity> {
     const quotation = await this.findOrThrow(id);
     this.assertCanAccess(quotation, user);

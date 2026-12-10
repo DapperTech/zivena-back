@@ -168,3 +168,9 @@ export type UpdateQuotationDto = z.infer<typeof updateQuotationSchema>["body"];
 export type QuotationItemDto = z.infer<typeof quotationItemSchema>;
 export type QuotationGroupDto = z.infer<typeof quotationGroupSchema>;
 export type PublicSelectionDto = z.infer<typeof publicSelectionSchema>["body"];
+
+export const emptyRequestSchema = z.object({
+  body: emptyBodySchema,
+  params: emptyBodySchema,
+  query: emptyQuerySchema
+});

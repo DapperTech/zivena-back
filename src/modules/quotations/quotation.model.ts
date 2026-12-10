@@ -66,7 +66,8 @@ const quotationPublicationSchema = new Schema(
     firstViewedAt: { type: Date, default: null },
     lastViewedAt: { type: Date, default: null },
     viewCount: { type: Number, default: 0 },
-    lastSelectionAt: { type: Date, default: null }
+    lastSelectionAt: { type: Date, default: null },
+    selectionSeenAt: { type: Date, default: null }
   },
   { _id: false }
 );
@@ -219,6 +220,7 @@ const quotationSchema = new Schema(
 
 quotationSchema.index({ status: 1, updatedAt: -1 });
 quotationSchema.index({ "assignedTo.uid": 1, updatedAt: -1 });
+quotationSchema.index({ "publication.lastSelectionAt": 1 }, { partialFilterExpression: { "publication.lastSelectionAt": { $type: "date" } } });
 quotationSchema.index({ "publication.token": 1 }, { unique: true, partialFilterExpression: { "publication.token": { $type: "string" } } });
 
 export type QuotationDocument = InferSchemaType<typeof quotationSchema> & {

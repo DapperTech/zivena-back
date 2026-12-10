@@ -6,6 +6,7 @@ import { validate } from "../../middlewares/validate";
 import { QuotationController } from "./quotation.controller";
 import {
   createQuotationSchema,
+  emptyRequestSchema,
   generateQuotationSchema,
   listQuotationsSchema,
   notifyQuotationSchema,
@@ -43,6 +44,8 @@ export const quotationRoutes = Router();
 quotationRoutes.use(authGuard, requireRole("admin", "sales"));
 
 quotationRoutes.get("/", validate(listQuotationsSchema), controller.list);
+quotationRoutes.get("/pending-responses", validate(emptyRequestSchema), controller.pendingResponses);
+quotationRoutes.post("/:id/selection-seen", validate(quotationByIdSchema), controller.selectionSeen);
 quotationRoutes.post("/", validate(createQuotationSchema), controller.create);
 quotationRoutes.post(
   "/:id/generate",
