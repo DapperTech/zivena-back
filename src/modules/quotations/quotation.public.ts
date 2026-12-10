@@ -81,6 +81,16 @@ export type GalleryProduct = {
 
 const MAX_GALLERY = 12;
 
+const proxyPath = (url: string | undefined | null): string | null => {
+  if (!url) return null;
+  try {
+    const { pathname } = new URL(url, "https://zivena.invalid");
+    return pathname.startsWith("/api/v2/images/") ? pathname : null;
+  } catch {
+    return null;
+  }
+};
+
 const findGalleryProducts = (ids: string[]): Promise<GalleryProduct[]> =>
   ProductModel.find({ id: { $in: ids }, publicSku: { $type: "string" } },
     { _id: 1, id: 1, publicSku: 1, images: 1, "variants.magentoProductId": 1, "variants.images": 1 }).lean() as unknown as Promise<GalleryProduct[]>;
@@ -102,7 +112,9 @@ export const lineGallery = (item: QuotationItem, product: GalleryProduct | undef
   };
   if (variantIndex >= 0) (product.variants![variantIndex].images ?? []).forEach((image, index) => add(image, `${variantIndex}-${index}`));
   (product.images ?? []).forEach((image, index) => add(image, String(index)));
-  const lead = entries.findIndex(entry => entry.source === item.imageUrl);
+  // The line photo may already be a proxy URL, absolute or relative: match it by path.
+  const ownProxy = proxyPath(item.imageUrl);
+  const lead = entries.findIndex(entry => entry.source === item.imageUrl || (ownProxy !== null && entry.url === ownProxy));
   if (lead > 0) entries.unshift(...entries.splice(lead, 1));
   const urls = entries.map(entry => entry.url);
   return (lead >= 0 || !own.length ? urls : [...own, ...urls]).slice(0, MAX_GALLERY);
