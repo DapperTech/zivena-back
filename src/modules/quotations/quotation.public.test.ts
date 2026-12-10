@@ -129,3 +129,25 @@ test("una opción apuntando a un grupo inexistente no se guarda; las partidas no
   assert.equal(get().subtotal, 1000);
   assert.equal(toPublicQuotation(get()), null, "un borrador nunca se publica");
 });
+
+test("la galería del producto sale por el proxy de imágenes, con la variante y la foto de la partida primero", async () => {
+  const { lineGallery } = await import("./quotation.public");
+  const { publicVariantId } = await import("../products/publicIdentity");
+  const photo = (name: string) => ({ originalUrl: `https://www.promoopcion.com/media/${name}.jpg` });
+  const product = {
+    _id: "mongo-1", id: "p1", publicSku: "ZV-ABC",
+    images: [photo("front"), photo("side"), photo("back")],
+    variants: [{ magentoProductId: "m-red", images: [photo("red"), photo("front")] }]
+  };
+  const item = {
+    sku: "T-1", name: "Termo", productId: "p1", quantity: 10, unitPrice: 0, totalPrice: 0,
+    imageUrl: "https://www.promoopcion.com/media/side.jpg", metadata: { variantId: publicVariantId("mongo-1", "m-red") }
+  };
+  assert.deepEqual(lineGallery(item, product), [
+    "/api/v2/images/ZV-ABC/1", "/api/v2/images/ZV-ABC/0-0", "/api/v2/images/ZV-ABC/0-1", "/api/v2/images/ZV-ABC/2"
+  ]);
+  assert.deepEqual(lineGallery({ ...item, imageUrl: "https://cdn.example.test/own.png", metadata: {} }, product).slice(0, 2),
+    ["https://cdn.example.test/own.png", "/api/v2/images/ZV-ABC/0"]);
+  assert.deepEqual(lineGallery(item, undefined), [item.imageUrl]);
+  assert.deepEqual(lineGallery(item, { ...product, publicSku: null }), [item.imageUrl]);
+});

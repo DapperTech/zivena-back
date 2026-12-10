@@ -7,6 +7,10 @@ import type { PublicSelectionDto } from "./quotation.dto";
 import { QuotationRepository } from "./quotation.repository";
 import { QuotationService } from "./quotation.service";
 import type { QuotationEntity, QuotationItem, QuotationRevision, QuotationSelection, QuotationStatus } from "./quotation.types";
+import { ProductModel } from "../products/product.model";
+import type { ProductImage } from "../products/product.types";
+import { publicVariantId } from "../products/publicIdentity";
+import { catalogPhotoSources } from "../websiteCatalog/publicProduct";
 
 const MAX_SELECTIONS = 30;
 const newToken = (): string => randomBytes(24).toString("base64url");
@@ -19,6 +23,8 @@ export type PublicQuotationLine = {
   name: string;
   sku: string | null;
   imageUrl: string | null;
+  /** Product gallery through the public image proxy; the line image first. */
+  images: string[];
   variant: string | null;
   technique: string | null;
   requiresArtwork: boolean | null;
@@ -56,6 +62,7 @@ const publicLine = (line: QuotationItem, showPrices: boolean, index: number): Pu
   name: text(line.metadata?.publicName) ?? line.name,
   sku: text(line.metadata?.publicSku),
   imageUrl: line.imageUrl ?? null,
+  images: line.imageUrl ? [line.imageUrl] : [],
   variant: text(line.metadata?.variant) ?? text(line.metadata?.variantLabel),
   technique: line.technique ?? null,
   requiresArtwork: line.requiresArtwork ?? null,
@@ -63,6 +70,43 @@ const publicLine = (line: QuotationItem, showPrices: boolean, index: number): Pu
   unitPrice: showPrices ? line.unitPrice : null,
   totalPrice: showPrices ? line.totalPrice : null
 });
+
+export type GalleryProduct = {
+  _id?: unknown;
+  id: string;
+  publicSku?: string | null;
+  images?: ProductImage[];
+  variants?: Array<{ magentoProductId: string; images?: ProductImage[] }>;
+};
+
+const MAX_GALLERY = 12;
+
+const findGalleryProducts = (ids: string[]): Promise<GalleryProduct[]> =>
+  ProductModel.find({ id: { $in: ids }, publicSku: { $type: "string" } },
+    { _id: 1, id: 1, publicSku: 1, images: 1, "variants.magentoProductId": 1, "variants.images": 1 }).lean() as unknown as Promise<GalleryProduct[]>;
+
+/**
+ * Photos of the line's product through /api/v2/images, so supplier hosts never reach the customer.
+ * The chosen variant's photos go first, and the line's own photo leads when it is one of them.
+ */
+export const lineGallery = (item: QuotationItem, product: GalleryProduct | undefined): string[] => {
+  const own = item.imageUrl ? [item.imageUrl] : [];
+  if (!product?.publicSku) return own;
+  const proxy = (slot: string) => `/api/v2/images/${encodeURIComponent(product.publicSku!)}/${slot}`;
+  const variantIndex = (product.variants ?? []).findIndex(variant =>
+    item.metadata?.variantId === publicVariantId(product._id, variant.magentoProductId));
+  const entries: Array<{ source: string; url: string }> = [];
+  const add = (image: ProductImage | undefined, slot: string) => {
+    const source = catalogPhotoSources(image).next().value?.href;
+    if (source && !entries.some(entry => entry.source === source)) entries.push({ source, url: proxy(slot) });
+  };
+  if (variantIndex >= 0) (product.variants![variantIndex].images ?? []).forEach((image, index) => add(image, `${variantIndex}-${index}`));
+  (product.images ?? []).forEach((image, index) => add(image, String(index)));
+  const lead = entries.findIndex(entry => entry.source === item.imageUrl);
+  if (lead > 0) entries.unshift(...entries.splice(lead, 1));
+  const urls = entries.map(entry => entry.url);
+  return (lead >= 0 || !own.length ? urls : [...own, ...urls]).slice(0, MAX_GALLERY);
+};
 
 export const latestPublishedRevision = (quotation: QuotationEntity): QuotationRevision | undefined =>
   [...quotation.revisions].sort((a, b) => b.number - a.number)[0];
@@ -108,8 +152,29 @@ export const toPublicQuotation = (quotation: QuotationEntity, now = new Date()):
 export class QuotationPublicService {
   constructor(
     private readonly repository: QuotationRepository,
-    private readonly quotations: QuotationService
+    private readonly quotations: QuotationService,
+    private readonly galleryProducts: (ids: string[]) => Promise<GalleryProduct[]> = findGalleryProducts
   ) {}
+
+  /** Adds each line's product gallery; a lookup failure leaves the single line photo. */
+  private async withGalleries(quotation: QuotationEntity, view: PublicQuotation): Promise<PublicQuotation> {
+    const document = latestPublishedRevision(quotation)?.document;
+    if (!document) return view;
+    const ids = [...new Set(document.products.flatMap(item => item.productId ? [item.productId] : []))];
+    if (!ids.length) return view;
+    let products: Map<string, GalleryProduct>;
+    try {
+      products = new Map((await this.galleryProducts(ids)).map(product => [product.id, product]));
+    } catch {
+      return view;
+    }
+    const lines = view.lines.map((line, index) => {
+      const item = document.products[index];
+      const images = lineGallery(item, item.productId ? products.get(item.productId) : undefined);
+      return { ...line, images, imageUrl: images[0] ?? line.imageUrl };
+    });
+    return { ...view, lines };
+  }
 
   async setLink(id: string, user: AuthUser, input: { expectedVersion: number; enabled: boolean; regenerate: boolean }) {
     const current = await this.quotations.getById(id, user);
@@ -166,7 +231,7 @@ export class QuotationPublicService {
     const view = quotation && toPublicQuotation(quotation);
     if (!quotation || !view) throw new NotFoundAppError("Quotation not found");
     await this.repository.recordPublicView(quotation.id);
-    return view;
+    return this.withGalleries(quotation, view);
   }
 
   async submitSelection(token: string, input: PublicSelectionDto): Promise<PublicQuotation> {
@@ -226,7 +291,7 @@ export class QuotationPublicService {
       ].join("\n")
     }).catch(() => console.warn(JSON.stringify({ event: "quote_selection_notice_failed", reference: quotation.folio })));
 
-    return { ...view, selection: {
+    return { ...(await this.withGalleries(quotation, view)), selection: {
       submittedAt: selection.submittedAt.toISOString(),
       items: selection.items.map(item => ({ lineId: item.lineId, quantity: item.quantity ?? null })),
       comment: selection.comment ?? null
