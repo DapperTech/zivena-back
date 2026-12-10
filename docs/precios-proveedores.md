@@ -48,6 +48,12 @@ la partida con error.
 Los resultados se guardan en memoria seis horas por producto, cantidad y técnica. Se consultan dos
 partidas a la vez, con 20 segundos de límite por petición y un reintento.
 
+## Verificar la sesión
+
+Con las variables en el `.env` del backend, `npm run check:enlaces -- BL-088 100 tampografia` inicia
+sesión y muestra el costo de producto e impresión sin tocar la base. Para BL-088 a 100 piezas debe
+dar $9.88 + $11.02 = $20.90 con IVA, igual que la ficha del proveedor.
+
 ## Variables de entorno
 
 | Variable | Uso |
