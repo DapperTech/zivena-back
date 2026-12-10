@@ -85,13 +85,32 @@ export class EnlacesClient {
     }
   }
 
-  async findProductId(sku: string): Promise<string | null> {
+  /** Comparable form of a SKU: "HL 080", "HL-080" and "hl080-" all become "HL080". */
+  static skuKey(value: string) {
+    return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+
+  /**
+   * Finds the Enlaces id of a SKU. Enlaces ends each label with the SKU, so an exact match compares
+   * the last words of the label. With `exactOnly`, a single loose result is not accepted.
+   */
+  async findProductId(sku: string, options: { exactOnly?: boolean } = {}): Promise<string | null> {
+    const term = sku.trim().replace(/^[-\s]+|[-\s]+$/g, "");
+    const wanted = EnlacesClient.skuKey(term);
+    if (wanted.length < 3) return null;
     const results = await this.json<Array<{ id?: string; label?: string }>>(
-      `/site/productosajax?term=${encodeURIComponent(sku)}`, {}, false);
+      `/site/productosajax?term=${encodeURIComponent(term)}`, {}, false);
     if (!Array.isArray(results)) return null;
-    const wanted = sku.trim().toUpperCase();
-    const exact = results.filter(item => String(item.label ?? "").toUpperCase().split(/\s+/).join(" ").endsWith(" " + wanted));
+    const endsWithSku = (label: string) => {
+      const words = label.trim().split(/\s+/);
+      for (let count = 1; count <= Math.min(3, words.length); count++) {
+        if (EnlacesClient.skuKey(words.slice(-count).join(" ")) === wanted) return true;
+      }
+      return false;
+    };
+    const exact = results.filter(item => item.id && endsWithSku(String(item.label ?? "")));
     if (exact.length === 1) return String(exact[0].id);
+    if (options.exactOnly) return null;
     return results.length === 1 && results[0].id ? String(results[0].id) : null;
   }
 

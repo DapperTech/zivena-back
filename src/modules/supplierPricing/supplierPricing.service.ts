@@ -130,14 +130,24 @@ export class SupplierPricingService {
     };
     const productUrl = product?.source?.url ?? product?.url;
     const fromEnlaces = EnlacesClient.isEnlacesUrl(productUrl) || EnlacesClient.isEnlacesUrl(product?.url);
-    if (!fromEnlaces) {
-      return { ...base, message: product ? "Este proveedor aún no tiene consulta automática." : "La partida no está ligada a un producto del catálogo." };
-    }
 
     try {
-      const reference = EnlacesClient.idFromUrl(productUrl) ?? EnlacesClient.idFromUrl(product?.url)
-        ?? await this.cached(`find:${item.sku}`, () => this.enlaces.findProductId(item.sku));
-      if (!reference) return { ...base, status: "error", supplier: "enlaces", message: "No encontré este SKU en Enlaces." };
+      let reference: string | null;
+      let foundBySku = false;
+      if (fromEnlaces) {
+        reference = EnlacesClient.idFromUrl(productUrl) ?? EnlacesClient.idFromUrl(product?.url)
+          ?? await this.cached(`find:${item.sku}`, () => this.enlaces.findProductId(item.sku));
+        if (!reference) return { ...base, status: "error", supplier: "enlaces", message: "No encontré este SKU en Enlaces." };
+      } else {
+        // Many Promo Opción items are also sold by Enlaces under the same SKU; only an exact match counts.
+        const sku = product?.sku ?? item.sku;
+        reference = await this.cached(`find-exact:${sku}`, () => this.enlaces.findProductId(sku, { exactOnly: true }))
+          .catch(() => null);
+        if (!reference) {
+          return { ...base, message: product ? "No está en Enlaces; captura el precio a mano." : "La partida no está ligada a un producto del catálogo." };
+        }
+        foundBySku = true;
+      }
 
       const [price, techniques, stock] = await Promise.all([
         this.cached(`price:${reference}:${quantity}`, () => this.enlaces.productPrice(reference, quantity)),
@@ -170,6 +180,7 @@ export class SupplierPricingService {
       const printingUnitCost = printing ? round(printing.unitCost + printing.clicheCost / quantity, 4) : 0;
       const unitCost = round(productUnitCost + printingUnitCost, 4);
       const status: SupplierLineStatus = wantsPrinting && !printing ? "partial" : "priced";
+      if (foundBySku) message = [message, "Mismo SKU encontrado en Enlaces."].filter(Boolean).join(" ");
       const color = colorOf(item);
       const stockLine = color
         ? stock.find(entry => techniqueKey(entry.color) === techniqueKey(color))
