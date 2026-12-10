@@ -18,6 +18,7 @@
     "migrate:catalog-indexes": "tsx src/scripts/createCatalogIndexes.ts",
     "migrate:commercial-indexes": "tsx src/scripts/createCommercialIndexes.ts",
     "ops:commercial": "tsx src/scripts/checkCommercialOperations.ts",
+    "check:enlaces": "tsx src/scripts/checkEnlacesPrice.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck"
   },
