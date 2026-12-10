@@ -12,6 +12,8 @@ export type SupplierLineOptions = {
   techniqueId?: string | null;
   colors?: number;
   positions?: number;
+  /** Quantity to price instead of the saved one, to compare price breaks before changing the line. */
+  quantity?: number;
 };
 
 export type SupplierPriceRequest = { lines?: SupplierLineOptions[]; markupPercent?: number };
@@ -121,8 +123,9 @@ export class SupplierPricingService {
 
   private async priceLine(item: QuotationItem, product: ProductRef | undefined, options: SupplierLineOptions | undefined, markupPercent: number): Promise<SupplierLineResult> {
     const fetchedAt = this.now();
+    const quantity = options?.quantity ?? item.quantity;
     const base: SupplierLineResult = {
-      lineId: item.lineId!, sku: item.sku, name: item.name, quantity: item.quantity, status: "unsupported",
+      lineId: item.lineId!, sku: item.sku, name: item.name, quantity, status: "unsupported",
       techniques: [], fetchedAt: fetchedAt.toISOString()
     };
     const productUrl = product?.source?.url ?? product?.url;
@@ -137,12 +140,12 @@ export class SupplierPricingService {
       if (!reference) return { ...base, status: "error", supplier: "enlaces", message: "No encontré este SKU en Enlaces." };
 
       const [price, techniques, stock] = await Promise.all([
-        this.cached(`price:${reference}:${item.quantity}`, () => this.enlaces.productPrice(reference, item.quantity)),
+        this.cached(`price:${reference}:${quantity}`, () => this.enlaces.productPrice(reference, quantity)),
         this.cached(`techniques:${reference}`, () => this.enlaces.techniques(reference)).catch(() => []),
         this.cached(`stock:${reference}`, () => this.enlaces.stock(reference)).catch(() => [])
       ]);
 
-      const productUnitCost = round(price.listUnitPrice + price.minimumCharge / item.quantity, 4);
+      const productUnitCost = round(price.listUnitPrice + price.minimumCharge / quantity, 4);
       const wantsPrinting = options?.techniqueId !== null && (Boolean(options?.techniqueId) || Boolean(item.technique?.trim()) || item.requiresArtwork === true);
       const technique = options?.techniqueId
         ? techniques.find(option => option.id === options.techniqueId) ?? null
@@ -156,15 +159,15 @@ export class SupplierPricingService {
         const colors = Math.min(Math.max(options?.colors ?? 1, 1), technique.maxColors);
         const positions = Math.min(Math.max(options?.positions ?? 1, 1), technique.maxPositions);
         try {
-          const cost = await this.cached(`print:${technique.id}:${item.quantity}:${colors}:${positions}`,
-            () => this.enlaces.printingCost({ techniqueId: technique.id, quantity: item.quantity, colors, positions }));
+          const cost = await this.cached(`print:${technique.id}:${quantity}:${colors}:${positions}`,
+            () => this.enlaces.printingCost({ techniqueId: technique.id, quantity, colors, positions }));
           printing = { techniqueId: technique.id, techniqueName: technique.name, colors, positions, ...cost };
         } catch (error) {
           message = `Sin costo de impresión: ${(error as Error).message}`;
         }
       }
 
-      const printingUnitCost = printing ? round(printing.unitCost + printing.clicheCost / item.quantity, 4) : 0;
+      const printingUnitCost = printing ? round(printing.unitCost + printing.clicheCost / quantity, 4) : 0;
       const unitCost = round(productUnitCost + printingUnitCost, 4);
       const status: SupplierLineStatus = wantsPrinting && !printing ? "partial" : "priced";
       const color = colorOf(item);
@@ -193,7 +196,7 @@ export class SupplierPricingService {
           productUnitCost,
           printingUnitCost: printing ? printingUnitCost : null,
           minimumCharge: price.minimumCharge,
-          quantity: item.quantity,
+          quantity,
           technique: printing ? `${printing.techniqueName} · ${printing.colors} tinta(s) · ${printing.positions} posición(es)` : null,
           status,
           message: message ?? null

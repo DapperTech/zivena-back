@@ -176,7 +176,8 @@ export const supplierPricesSchema = z.object({
       lineId: lineIdSchema,
       techniqueId: z.string().trim().regex(/^\d{1,10}$/).nullable().optional(),
       colors: z.number().int().min(1).max(12).optional(),
-      positions: z.number().int().min(1).max(12).optional()
+      positions: z.number().int().min(1).max(12).optional(),
+      quantity: z.number().int().min(1).max(1_000_000).optional()
     })).max(100).optional(),
     markupPercent: z.number().finite().min(0).max(1000).optional()
   }),
