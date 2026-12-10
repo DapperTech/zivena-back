@@ -165,3 +165,12 @@ test("marks a line partial when the technique cannot be matched", async () => {
   assert.equal(partial.techniques.length, 2);
   assert.match(partial.message ?? "", /Elige la técnica/);
 });
+
+test("prices another quantity when the seller tries one before changing the line", async () => {
+  const fake = fakeEnlaces();
+  const [priced] = (await service([line()], fake).lookup("q1", { lines: [{ lineId: "l1", quantity: 250 }] }, user)).lines;
+  assert.equal(priced.quantity, 250);
+  assert.equal(priced.pricing?.quantity, 250);
+  assert.ok(fake.calls.some(call => call.url.includes("cantidad=250")));
+  assert.ok(fake.calls.some(call => call.body?.includes("cantidad=250")));
+});
