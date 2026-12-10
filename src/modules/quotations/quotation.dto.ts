@@ -51,7 +51,14 @@ const quotationItemPricingSchema = z.object({
   unitCost: z.number().finite().nonnegative().max(100_000_000).nullable().optional(),
   source: optionalText(120).nullable(),
   reference: optionalText(500).nullable(),
-  updatedAt: optionalDate
+  updatedAt: optionalDate,
+  productUnitCost: z.number().finite().nonnegative().max(100_000_000).nullable().optional(),
+  printingUnitCost: z.number().finite().nonnegative().max(100_000_000).nullable().optional(),
+  minimumCharge: z.number().finite().nonnegative().max(100_000_000).nullable().optional(),
+  quantity: z.number().int().min(1).max(10_000_000).nullable().optional(),
+  technique: optionalText(200).nullable(),
+  status: z.enum(["priced", "partial", "manual"]).nullable().optional(),
+  message: optionalText(300).nullable()
 });
 
 const quotationItemSchema = z.object({
@@ -160,6 +167,20 @@ export const publicSelectionSchema = z.object({
     contactName: optionalText(160)
   }),
   params: publicTokenParamsSchema,
+  query: emptyQuerySchema
+});
+
+export const supplierPricesSchema = z.object({
+  body: z.object({
+    lines: z.array(z.object({
+      lineId: lineIdSchema,
+      techniqueId: z.string().trim().regex(/^\d{1,10}$/).nullable().optional(),
+      colors: z.number().int().min(1).max(12).optional(),
+      positions: z.number().int().min(1).max(12).optional()
+    })).max(100).optional(),
+    markupPercent: z.number().finite().min(0).max(1000).optional()
+  }),
+  params: idParamsSchema,
   query: emptyQuerySchema
 });
 

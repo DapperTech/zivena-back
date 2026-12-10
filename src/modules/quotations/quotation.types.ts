@@ -29,6 +29,15 @@ export type QuotationItemPricing = {
   source?: string | null;
   reference?: string | null;
   updatedAt?: Date | null;
+  /** Supplier cost breakdown per piece, before tax. */
+  productUnitCost?: number | null;
+  printingUnitCost?: number | null;
+  minimumCharge?: number | null;
+  /** Quantity the supplier cost was requested for; a different line quantity makes it stale. */
+  quantity?: number | null;
+  technique?: string | null;
+  status?: "priced" | "partial" | "manual" | null;
+  message?: string | null;
 };
 
 export type QuotationGroup = {

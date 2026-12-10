@@ -14,8 +14,11 @@ import {
   publicSelectionSchema,
   quotationPublicLinkSchema,
   quotationByIdSchema,
+  supplierPricesSchema,
   updateQuotationSchema
 } from "./quotation.dto";
+import { SupplierPricingController } from "../supplierPricing/supplierPricing.controller";
+import { SupplierPricingService } from "../supplierPricing/supplierPricing.service";
 import { QuotationRepository } from "./quotation.repository";
 import { QuotationPublicService } from "./quotation.public";
 import { QuotationService } from "./quotation.service";
@@ -23,6 +26,7 @@ import { QuotationService } from "./quotation.service";
 const repository = new QuotationRepository();
 const service = new QuotationService(repository);
 const controller = new QuotationController(service, new QuotationPublicService(repository, service));
+const supplierPricing = new SupplierPricingController(new SupplierPricingService(service));
 
 const limited = (limit: number, windowMs: number) => rateLimit({
   windowMs,
@@ -52,6 +56,8 @@ quotationRoutes.post(
   validate(generateQuotationSchema),
   controller.generate
 );
+// Reads supplier costs for the lines; it never writes the quotation. The panel applies them with PATCH.
+quotationRoutes.post("/:id/supplier-prices", limited(30, 15 * 60 * 1000), validate(supplierPricesSchema), supplierPricing.lookup);
 quotationRoutes.post("/:id/public-link", validate(quotationPublicLinkSchema), controller.setPublicLink);
 quotationRoutes.post("/:id/notify", validate(notifyQuotationSchema), controller.notifyCustomer);
 quotationRoutes.post("/:id/revisions", validate(generateQuotationSchema), controller.revise);

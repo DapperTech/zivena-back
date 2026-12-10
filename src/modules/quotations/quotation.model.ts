@@ -41,7 +41,14 @@ const quotationItemPricingSchema = new Schema(
     unitCost: { type: Number, default: null, min: 0 },
     source: { type: String, default: null, trim: true },
     reference: { type: String, default: null, trim: true },
-    updatedAt: { type: Date, default: null }
+    updatedAt: { type: Date, default: null },
+    productUnitCost: { type: Number, default: undefined, min: 0 },
+    printingUnitCost: { type: Number, default: undefined, min: 0 },
+    minimumCharge: { type: Number, default: undefined, min: 0 },
+    quantity: { type: Number, default: undefined, min: 1 },
+    technique: { type: String, default: undefined, trim: true },
+    status: { type: String, default: undefined, enum: ["priced", "partial", "manual", null] },
+    message: { type: String, default: undefined, trim: true }
   },
   { _id: false }
 );

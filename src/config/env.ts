@@ -29,6 +29,9 @@ export const env = {
   brevoSenderName: process.env.BREVO_SENDER_NAME?.trim() || "Zivena",
   publicSiteUrl: (process.env.PUBLIC_SITE_URL?.trim() || "https://www.zivena.mx").replace(/\/$/, ""),
   commercialAlertsEmail: process.env.COMMERCIAL_ALERTS_EMAIL?.trim() || "ventas@zivena.mx",
+  enlacesUser: process.env.ENLACES_USER?.trim() || undefined,
+  enlacesPassword: process.env.ENLACES_PASSWORD || undefined,
+  supplierMarkupPercent: Number(process.env.SUPPLIER_MARKUP_PERCENT ?? 35),
   firebaseCheckRevoked: parseBoolean(
     process.env.FIREBASE_CHECK_REVOKED,
     process.env.NODE_ENV === "production"
