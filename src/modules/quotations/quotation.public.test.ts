@@ -148,6 +148,11 @@ test("la galería del producto sale por el proxy de imágenes, con la variante y
   ]);
   assert.deepEqual(lineGallery({ ...item, imageUrl: "https://cdn.example.test/own.png", metadata: {} }, product).slice(0, 2),
     ["https://cdn.example.test/own.png", "/api/v2/images/ZV-ABC/0"]);
+  for (const imageUrl of ["https://www.zivena.mx/api/v2/images/ZV-ABC/0-1", "/api/v2/images/ZV-ABC/0-1"]) {
+    assert.deepEqual(lineGallery({ ...item, imageUrl }, product),
+      ["/api/v2/images/ZV-ABC/0-1", "/api/v2/images/ZV-ABC/0-0", "/api/v2/images/ZV-ABC/1", "/api/v2/images/ZV-ABC/2"],
+      "la foto de la partida ya servida por el proxy no se repite");
+  }
   assert.deepEqual(lineGallery(item, undefined), [item.imageUrl]);
   assert.deepEqual(lineGallery(item, { ...product, publicSku: null }), [item.imageUrl]);
 });
