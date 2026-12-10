@@ -100,6 +100,7 @@ test("a broken catalog cover falls back to a full-size photo of the same product
   const response = await fetch(base + "/api/v2/images/" + product.publicSku + "/0");
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/webp");
+  assert.equal(response.headers.get("cross-origin-resource-policy"), "cross-origin");
   assert.deepEqual(fetches, ["/cover-medium.webp", "/cover-original.webp", "/alternative.webp"]);
 });
 

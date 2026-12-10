@@ -32,7 +32,11 @@ export const sendCatalogPhoto = async (sources: URL[], res: Response) => {
     for (const url of sources) {
       const photo = await readPhoto(url, controller.signal).catch(() => 502 as const);
       if (typeof photo !== "number") {
-        res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": photo.mime, "X-Content-Type-Options": "nosniff" })
+        // Catalog photos are public: the panel (another origin) shows them in quotations, so relax helmet's same-origin CORP.
+        res.set({
+          "Cache-Control": "public, max-age=86400", "Content-Type": photo.mime, "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "cross-origin"
+        })
           .send(photo.body);
         return;
       }
